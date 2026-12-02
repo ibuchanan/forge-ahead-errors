@@ -62,6 +62,59 @@ const problem = problemDetails(404, "Workspace not found", {
 
 Use the options form: the removed positional `(timestamp, instance)` form made it too easy to record an instance URI as the timestamp.
 
+### `ProblemNormalizationOptions`
+
+Options accepted by `toProblemDetails` and `problemResult` in place of the positional `status` and `context` arguments.
+
+| Property      | Type                                  | Description                                                                                         |
+| ------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `status`      | `number`                              | Status for a newly created problem. Defaults to `500`; an unregistered status is preserved.         |
+| `context`     | `string`                              | Short operation description prepended to the extracted message.                                     |
+| `diagnostics` | `boolean \| DiagnosticCaptureOptions` | Capture diagnostic extensions. `true` uses the defaults; an object customises them. Off by default. |
+
+```ts
+import { toProblemDetails } from "@forge-ahead/errors";
+
+const problem = toProblemDetails(error, {
+  status: 502,
+  context: "loading widget",
+  diagnostics: { properties: true },
+});
+```
+
+### `DiagnosticCaptureOptions`
+
+| Property         | Type      | Default | Behaviour                                                             |
+| ---------------- | --------- | ------- | --------------------------------------------------------------------- |
+| `stack`          | `boolean` | `true`  | Include a sanitised stack trace.                                      |
+| `properties`     | `boolean` | `false` | Include own enumerable custom properties of the error and each cause. |
+| `maxCauseDepth`  | `number`  | `5`     | Maximum nested causes retained after the root error.                  |
+| `maxStackLength` | `number`  | `4096`  | Maximum characters retained from each stack.                          |
+
+A non-negative safe integer is required for the numeric bounds; any other value falls back to the default rather than throwing from a catch block.
+
+### `ProblemDiagnostics` and `CauseDiagnostics`
+
+`ProblemDiagnostics` is attached to a generated problem as the `diagnostics` extension member only when capture is requested. It is not part of the compact default document.
+
+| `ProblemDiagnostics` member | Type                                 | Description                                                        |
+| --------------------------- | ------------------------------------ | ------------------------------------------------------------------ |
+| `stack`                     | `string` (optional)                  | Sanitised root stack.                                              |
+| `properties`                | `Record<string, unknown>` (optional) | JSON-safe custom properties of the root error.                     |
+| `causes`                    | `CauseDiagnostics[]` (optional)      | Nested causes, nearest first.                                      |
+| `causesTruncated`           | `boolean` (optional)                 | Present when the chain exceeded the depth or repeated an ancestor. |
+
+A `CauseDiagnostics` entry contains optional `name`, `message`, and `stack` strings, plus optional JSON-safe `properties`. A non-`Error` cause is represented by its message so the chain is not silently lost.
+
+Capture is defensive and bounded:
+
+- C0 and C1 control characters other than newline and tab are removed from captured text, and stacks and messages are length-bounded.
+- Cause chains stop at `maxCauseDepth` and when a cause repeats an ancestor, so a cyclic or very deep chain stays serialisable.
+- Custom properties are read from own enumerable data properties; accessors and proxy traps are never invoked. Values are converted to JSON-safe data: `BigInt` becomes a string, `Date` becomes an ISO string, functions and symbols are omitted, circular references become `"[Circular]"`, and nesting, key count, and array length are capped.
+- Every advertised field survives `JSON.stringify`.
+
+Diagnostics are opt-in because they may contain internal paths or application data. Log them server-side; do not return them to untrusted callers. See [How to log diagnostic details in the Forge Developer Console](../how-to/how-to-log-diagnostic-details.md).
+
 ### `ValidationError`
 
 A field-level error.
@@ -139,15 +192,15 @@ One status policy applies to every constructor and converter: an explicitly supp
 
 ### Problem Details conversion helpers
 
-| Export             | Signature                                                                                     | Behavior                                                                                                                                                                                                                                               |
-| ------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                 | Returns true for a non-array object with at least one own data property among the standard members and valid member types; `status` must be a finite integer. Error instances, inherited members, and accessors are rejected without invoking getters. |
-| `toErrorMessage`   | `(error: unknown) => string`                                                                  | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback. An empty or unreadable `Error` message falls back to the standard unexpected-error message.                                                             |
-| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails`                       | Passes through Problem Details; otherwise creates a standard problem using the supplied status (500 by default) and optional context. The status is preserved even when unregistered.                                                                  |
-| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>` | Wraps `toProblemDetails` in an error result.                                                                                                                                                                                                           |
-| `problemDetails`   | `(status: number, message: string, options?: DiagnosticOptions) => StandardProblemDetails`    | Produces an unwrapped package-generated problem document for the exact status supplied. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged.                                    |
+| Export             | Signature                                                                                                                                                                                         | Behavior                                                                                                                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                                                                                                                     | Returns true for a non-array object with at least one own data property among the standard members and valid member types; `status` must be a finite integer. Error instances, inherited members, and accessors are rejected without invoking getters.              |
+| `toErrorMessage`   | `(error: unknown) => string`                                                                                                                                                                      | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback. An empty or unreadable `Error` message falls back to the standard unexpected-error message.                                                                          |
+| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails` or `(error: unknown, options: ProblemNormalizationOptions) => ProblemDetails`                                             | Passes through Problem Details; otherwise creates a standard problem using the supplied status (500 by default) and optional context. The status is preserved even when unregistered. Request diagnostics with the options form; see `ProblemNormalizationOptions`. |
+| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>` or `<T = never>(error: unknown, options: ProblemNormalizationOptions) => Result<T, ProblemDetails>` | Wraps `toProblemDetails` in an error result and accepts the same two call shapes.                                                                                                                                                                                   |
+| `problemDetails`   | `(status: number, message: string, options?: DiagnosticOptions) => StandardProblemDetails`                                                                                                        | Produces an unwrapped package-generated problem document for the exact status supplied. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged.                                                 |
 
-`toProblemDetails` passes genuine Problem Details through unchanged. Ordinary and subclassed `Error` instances are never mistaken for problems, even when they carry `status` or `type` members, so their messages survive normalisation.
+`toProblemDetails` passes genuine Problem Details through unchanged. Ordinary and subclassed `Error` instances are never mistaken for problems, even when they carry `status` or `type` members, so their messages survive normalisation. Diagnostics are captured only when normalising a thrown `Error`; an existing Problem Details value passes through by identity even when `diagnostics` is set.
 
 ## HTTP response adaptation
 

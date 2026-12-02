@@ -49,7 +49,7 @@ requireManifestPath(undefined).match(
 ## Choose your next step
 
 - **Learn by doing:** [validate an upstream response in a Forge function](docs/tutorial/tutorial-validate-upstream-responses.md).
-- **Solve a task:** [return Problem Details from a web trigger](docs/how-to/how-to-return-problem-details-from-a-web-trigger.md), [define domain problems and codes](docs/how-to/how-to-define-domain-problems.md), or [use Results with Forge fetches](docs/how-to/how-to-use-results-with-forge-fetch.md).
+- **Solve a task:** [return Problem Details from a web trigger](docs/how-to/how-to-return-problem-details-from-a-web-trigger.md), [define domain problems and codes](docs/how-to/how-to-define-domain-problems.md), [use Results with Forge fetches](docs/how-to/how-to-use-results-with-forge-fetch.md), or [log diagnostic details in the Forge Developer Console](docs/how-to/how-to-log-diagnostic-details.md).
 - **Look up the API:** [API reference](docs/reference/reference.md), including `validateHttpResponse`, `StandardError`, Problem Details types, and the `@forge-ahead/errors/testing` helpers.
 - **Understand the design:** [typed errors at Forge boundaries](docs/explanation/explanation-typed-errors-at-forge-boundaries.md).
 

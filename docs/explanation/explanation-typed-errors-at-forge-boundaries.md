@@ -149,6 +149,22 @@ For the full tree-shaking and lazy-registration rationale, including what is and
 is not known about Forge cold starts, see the
 [lazy registration guidance](../../specs/lazy-registration-guidance.md).
 
+## Diagnostics cross the boundary only on request
+
+A normalized problem is deliberately compact.
+A stack trace, a nested cause chain, and custom error properties
+are useful while diagnosing a failure,
+but they are also internal detail that may carry file paths or application data.
+`toProblemDetails` and `problemResult` therefore omit them by default.
+
+Opting in with `diagnostics` attaches a bounded `diagnostics` extension:
+a sanitised stack, a cause chain that stops at a depth limit or a repeated
+ancestor, and JSON-safe custom properties.
+Because the extension is part of the problem document,
+the caller decides which boundary receives it.
+Log it server-side and return the compact problem to a client;
+see [How to log diagnostic details in the Forge Developer Console](../how-to/how-to-log-diagnostic-details.md).
+
 The same separation appears throughout the package:
 normalize unknown failures at the edge,
 retain structured context,

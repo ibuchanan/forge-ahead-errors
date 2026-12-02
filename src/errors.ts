@@ -19,6 +19,12 @@ export {
   ResultAsync,
   safeTry,
 } from "neverthrow";
+// Opt-in diagnostic capture for normalised thrown values
+export type {
+  CauseDiagnostics,
+  DiagnosticCaptureOptions,
+  ProblemDiagnostics,
+} from "./diagnostics";
 // Caller-defined domain problems
 export type {
   CatalogProblemDefinition,
@@ -37,6 +43,7 @@ export { validateHttpResponse } from "./http-response";
 export type {
   DiagnosticOptions,
   ProblemDetails,
+  ProblemNormalizationOptions,
   StandardErrorRegistry,
   StandardProblemDetails,
   ValidationError,

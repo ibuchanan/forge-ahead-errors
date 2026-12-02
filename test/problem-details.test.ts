@@ -16,6 +16,7 @@ import {
   isProblemDetails,
   isProblemDetailsWithCode,
   type ProblemDetails,
+  type ProblemDiagnostics,
   problemDetails,
   problemResult,
   ShellExitCodes,
@@ -967,6 +968,199 @@ describe("toProblemDetails", () => {
     const result = toProblemDetails(original, 502, "fetching schema");
     expect(result).toBe(original);
   });
+
+  describe("diagnostic capture", () => {
+    it("omits stack, cause, and custom properties by default", () => {
+      const error = Object.assign(new Error("boom"), { retryable: true });
+      error.cause = new Error("root cause");
+
+      const pd = toProblemDetails(error);
+
+      expect(pd).not.toHaveProperty("diagnostics");
+      expect(JSON.parse(JSON.stringify(pd))).not.toHaveProperty("diagnostics");
+    });
+
+    it("captures a control-character-free, bounded stack when requested", () => {
+      const error = new Error("boom");
+      error.stack = "Error: boom\n\tat doWork\u0007\u009b (file:///app.ts:1:2)";
+
+      const pd = toProblemDetails(error, { diagnostics: true });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.stack).toContain("at doWork");
+      expect(diagnostics.stack).not.toContain("\u0007");
+      expect(diagnostics.stack).not.toContain("\u009b");
+      expect(JSON.parse(JSON.stringify(pd)).diagnostics).toEqual(diagnostics);
+    });
+
+    it("bounds a very long stack", () => {
+      const error = new Error("boom");
+      error.stack = "x".repeat(10_000);
+
+      const pd = toProblemDetails(error, {
+        diagnostics: { maxStackLength: 32 },
+      });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.stack).toHaveLength(32 + "… [truncated]".length);
+      expect(diagnostics.stack).toContain("[truncated]");
+    });
+
+    it("retains a bounded cause chain and flags deeper causes", () => {
+      const root = new Error("root");
+      let current = root;
+      for (let index = 1; index <= 6; index += 1) {
+        const cause = new Error(`cause ${index}`);
+        current.cause = cause;
+        current = cause;
+      }
+
+      const pd = toProblemDetails(root, {
+        diagnostics: { maxCauseDepth: 3 },
+      });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.causes?.map((cause) => cause.message)).toEqual([
+        "cause 1",
+        "cause 2",
+        "cause 3",
+      ]);
+      expect(diagnostics.causesTruncated).toBe(true);
+      expect(JSON.parse(JSON.stringify(pd)).diagnostics).toEqual(diagnostics);
+    });
+
+    it("terminates a cyclic cause chain and stays serialisable", () => {
+      const first = new Error("first");
+      const second = new Error("second");
+      first.cause = second;
+      second.cause = first;
+
+      const pd = toProblemDetails(first, { diagnostics: true });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.causes?.map((cause) => cause.message)).toEqual([
+        "second",
+      ]);
+      expect(diagnostics.causesTruncated).toBe(true);
+      expect(() => JSON.stringify(pd)).not.toThrow();
+    });
+
+    it("omits custom properties unless requested, then keeps them JSON-safe", () => {
+      const error = Object.assign(new Error("boom"), {
+        retryable: true,
+        attempts: 3,
+        big: 10n,
+        skipped: () => "not serialisable",
+        nested: { ok: true, when: new Date("2024-01-01T00:00:00.000Z") },
+      });
+      (error as { self?: unknown }).self = error;
+
+      expect(toProblemDetails(error, { diagnostics: true })).not.toHaveProperty(
+        "diagnostics.properties",
+      );
+
+      const pd = toProblemDetails(error, {
+        diagnostics: { properties: true },
+      });
+      const properties = (pd.diagnostics as ProblemDiagnostics).properties;
+
+      expect(properties).toEqual({
+        retryable: true,
+        attempts: 3,
+        big: "10",
+        nested: { ok: true, when: "2024-01-01T00:00:00.000Z" },
+        self: "[Circular]",
+      });
+      expect(JSON.parse(JSON.stringify(pd)).diagnostics.properties).toEqual(
+        properties,
+      );
+    });
+
+    it("represents a non-Error cause without losing the chain", () => {
+      const error = new Error("boom");
+      error.cause = { code: "E_UPSTREAM", retry: false };
+
+      const pd = toProblemDetails(error, { diagnostics: true });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.causes).toEqual([
+        { message: '{"code":"E_UPSTREAM","retry":false}' },
+      ]);
+      expect(JSON.parse(JSON.stringify(pd)).diagnostics).toEqual(diagnostics);
+    });
+
+    it("does not invoke an accessor custom property", () => {
+      let read = false;
+      const error = new Error("boom");
+      Object.defineProperty(error, "secret", {
+        enumerable: true,
+        get() {
+          read = true;
+          return "leaked";
+        },
+      });
+
+      const pd = toProblemDetails(error, {
+        diagnostics: { properties: true },
+      });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(read).toBe(false);
+      expect(diagnostics.properties).toBeUndefined();
+    });
+
+    it("does not throw when the stack accessor throws", () => {
+      const error = new Error("boom");
+      Object.defineProperty(error, "stack", {
+        configurable: true,
+        get() {
+          throw new Error("hostile stack getter");
+        },
+      });
+
+      expect(() =>
+        toProblemDetails(error, { diagnostics: true }),
+      ).not.toThrow();
+      expect(toProblemDetails(error, { diagnostics: true })).not.toHaveProperty(
+        "diagnostics.stack",
+      );
+    });
+
+    it("falls back to defaults for invalid bounds", () => {
+      const error = new Error("boom", { cause: new Error("cause") });
+
+      const pd = toProblemDetails(error, {
+        diagnostics: {
+          maxCauseDepth: -1,
+          maxStackLength: Number.NaN,
+        },
+      });
+      const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+      expect(diagnostics.stack).toContain("boom");
+      expect(diagnostics.causes).toHaveLength(1);
+    });
+
+    it("captures nothing for a non-Error thrown value", () => {
+      const pd = toProblemDetails("plain failure", { diagnostics: true });
+      expect(pd).not.toHaveProperty("diagnostics");
+      expect(pd.detail).toBe("plain failure");
+    });
+
+    it("omits diagnostics when explicitly disabled", () => {
+      const pd = toProblemDetails(new Error("boom"), {
+        diagnostics: false,
+      });
+      expect(pd).not.toHaveProperty("diagnostics");
+    });
+
+    it("treats an unusable status argument as the default instead of throwing", () => {
+      const unusable = null as unknown as number;
+
+      expect(() => toProblemDetails(new Error("boom"), unusable)).not.toThrow();
+      expect(toProblemDetails(new Error("boom"), unusable).status).toBe(500);
+    });
+  });
 });
 
 describe("problemDetails", () => {
@@ -1137,6 +1331,36 @@ describe("problemResult", () => {
       problemResult(original, 502, "fetching schema"),
     );
     expect(problemDetails).toBe(original);
+  });
+
+  it("supports the options form and captures diagnostics", () => {
+    const error = new Error("boom", { cause: new Error("cause") });
+
+    const problemDetails = expectErr(
+      problemResult(error, {
+        status: 503,
+        context: "loading widget",
+        diagnostics: true,
+      }),
+    );
+
+    expect(problemDetails.status).toBe(503);
+    expect(problemDetails.detail).toBe("loading widget: boom");
+    const diagnostics = problemDetails.diagnostics as ProblemDiagnostics;
+    expect(diagnostics.causes?.[0].message).toBe("cause");
+    expect(JSON.parse(JSON.stringify(problemDetails)).diagnostics).toEqual(
+      diagnostics,
+    );
+  });
+
+  it("passes an existing Problem Details through unchanged even with diagnostics", () => {
+    const original = expectErr(
+      StandardError.getOrDefault(404).error("original"),
+    );
+
+    expect(expectErr(problemResult(original, { diagnostics: true }))).toBe(
+      original,
+    );
   });
 });
 

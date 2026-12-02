@@ -6,6 +6,10 @@
  */
 
 import { err, type Result } from "neverthrow";
+import {
+  captureDiagnostics,
+  type DiagnosticCaptureOptions,
+} from "./diagnostics";
 
 /**
  * RFC 9457: Problem Details for HTTP APIs
@@ -41,6 +45,25 @@ export interface DiagnosticOptions {
   timestamp?: string;
   /** URI reference identifying this specific error occurrence. */
   instance?: string;
+}
+
+/**
+ * Options for normalising an unknown thrown value into a problem document.
+ *
+ * Supplying this object in place of the positional `status` argument keeps the
+ * diagnostic captures in one named place. Capture is off unless `diagnostics`
+ * is set, so the default problem document stays compact.
+ */
+export interface ProblemNormalizationOptions {
+  /** HTTP status for a newly created problem. Defaults to 500. */
+  status?: number;
+  /** Context prepended to the extracted message. */
+  context?: string;
+  /**
+   * Capture sanitised diagnostics. `true` uses the default capture settings;
+   * an object customises them. Off by default.
+   */
+  diagnostics?: boolean | DiagnosticCaptureOptions;
 }
 
 /**
@@ -624,16 +647,73 @@ export function toErrorMessage(error: unknown): string {
  */
 export function toProblemDetails(
   error: unknown,
-  status = 500,
+  status?: number,
   context?: string,
+): ProblemDetails;
+export function toProblemDetails(
+  error: unknown,
+  options: ProblemNormalizationOptions,
+): ProblemDetails;
+export function toProblemDetails(
+  error: unknown,
+  statusOrOptions?: number | ProblemNormalizationOptions,
+  context?: string,
+): ProblemDetails {
+  return normalizeToProblemDetails(
+    error,
+    resolveNormalizationOptions(statusOrOptions, context),
+  );
+}
+
+interface ResolvedNormalizationOptions {
+  status: number;
+  context?: string;
+  diagnostics?: DiagnosticCaptureOptions;
+}
+
+function resolveNormalizationOptions(
+  statusOrOptions: number | ProblemNormalizationOptions | undefined,
+  context: string | undefined,
+): ResolvedNormalizationOptions {
+  if (typeof statusOrOptions !== "object" || statusOrOptions === null) {
+    return {
+      status: typeof statusOrOptions === "number" ? statusOrOptions : 500,
+      context,
+    };
+  }
+
+  const diagnostics = statusOrOptions.diagnostics;
+  return {
+    status: statusOrOptions.status ?? 500,
+    context: statusOrOptions.context,
+    ...(diagnostics !== undefined &&
+      diagnostics !== false && {
+        diagnostics: diagnostics === true ? {} : diagnostics,
+      }),
+  };
+}
+
+function normalizeToProblemDetails(
+  error: unknown,
+  options: ResolvedNormalizationOptions,
 ): ProblemDetails {
   if (isProblemDetails(error)) {
     return error;
   }
-  const message = context
-    ? `${context}: ${toErrorMessage(error)}`
+
+  const message = options.context
+    ? `${options.context}: ${toErrorMessage(error)}`
     : toErrorMessage(error);
-  return problemDetails(status, message);
+  const problem = problemDetails(options.status, message);
+
+  if (options.diagnostics) {
+    const diagnostics = captureDiagnostics(error, options.diagnostics);
+    if (diagnostics) {
+      problem.diagnostics = diagnostics;
+    }
+  }
+
+  return problem;
 }
 
 /**
@@ -657,10 +737,24 @@ export function toProblemDetails(
  */
 export function problemResult<T = never>(
   error: unknown,
-  status = 500,
+  status?: number,
+  context?: string,
+): Result<T, ProblemDetails>;
+export function problemResult<T = never>(
+  error: unknown,
+  options: ProblemNormalizationOptions,
+): Result<T, ProblemDetails>;
+export function problemResult<T = never>(
+  error: unknown,
+  statusOrOptions?: number | ProblemNormalizationOptions,
   context?: string,
 ): Result<T, ProblemDetails> {
-  return err(toProblemDetails(error, status, context));
+  return err(
+    normalizeToProblemDetails(
+      error,
+      resolveNormalizationOptions(statusOrOptions, context),
+    ),
+  );
 }
 
 /**
