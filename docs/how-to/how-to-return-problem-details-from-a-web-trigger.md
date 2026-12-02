@@ -100,9 +100,13 @@ This preserves the upstream status and status text in the emitted Problem Detail
 including an unregistered upstream status.
 When the upstream response has an empty `statusText`,
 the emitted title falls back to the registered title or `Unknown Error`.
-By default, diagnostic body detail is capped at 8 KiB;
+For a streamed body, diagnostic detail is capped at 8 KiB;
 pass `{ maxErrorBodyBytes }`
 when a different positive safe-integer limit is needed.
+Forge wrappers that expose only `text()` are not read by default.
+If you need their body detail, pass `{ allowTextFallback: true }`:
+the whole body is materialised before truncation, so this bounds the detail
+but not memory, transfer, or time. Avoid it for untrusted or very large bodies.
 
 ## Keep authentication separate
 

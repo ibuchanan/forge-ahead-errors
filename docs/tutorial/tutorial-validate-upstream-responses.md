@@ -48,7 +48,7 @@ export function loadConfiguration(): ResultAsync<
 }
 ```
 
-A non-OK upstream response now becomes `Err<ProblemDetails>`. Its HTTP status and status text are retained, and the captured upstream response body is limited to 8 KiB by default.
+A non-OK upstream response now becomes `Err<ProblemDetails>`. Its HTTP status and status text are retained. When the response exposes a readable stream, the captured body is limited to 8 KiB by default. A text-only response wrapper is not read unless you pass `{ allowTextFallback: true }`; that opt-in reads the whole body before truncating it, so it cannot bound memory or time.
 
 ## 3. Consume both outcomes at the Forge boundary
 

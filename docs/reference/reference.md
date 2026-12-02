@@ -90,19 +90,20 @@ One status policy applies to every constructor and converter: an explicitly supp
 
 Fetch-compatible response contract accepted by `validateHttpResponse`.
 
-| Member       | Type                                      |
-| ------------ | ----------------------------------------- |
-| `ok`         | `boolean`                                 |
-| `status`     | `number`                                  |
-| `statusText` | `string`                                  |
-| `body`       | Optional readable body with `getReader()` |
-| `text`       | `() => Promise<string>`                   |
+| Member       | Type                                              |
+| ------------ | ------------------------------------------------- |
+| `ok`         | `boolean`                                         |
+| `status`     | `number`                                          |
+| `statusText` | `string`                                          |
+| `body`       | Optional or null readable body with `getReader()` |
+| `text`       | `() => Promise<string>`                           |
 
 ### `ValidateHttpResponseOptions`
 
-| Property            | Type     | Default | Constraint             |
-| ------------------- | -------- | ------- | ---------------------- |
-| `maxErrorBodyBytes` | `number` | `8192`  | Positive safe integer. |
+| Property            | Type      | Default | Constraint                                                                                                                                    |
+| ------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxErrorBodyBytes` | `number`  | `8192`  | Positive safe integer. Invalid values produce an error result, even for an OK response.                                                       |
+| `allowTextFallback` | `boolean` | `false` | Allow reading responses without a readable body. The whole body is materialised before truncation; memory, transfer and time are not bounded. |
 
 ### `validateHttpResponse`
 
@@ -115,7 +116,13 @@ function validateHttpResponse<T extends HttpLikeResponse>(
 ): ResultAsync<T, ProblemDetails>;
 ```
 
-An `ok` response produces `Ok<T>`. A non-OK response produces a Problem Details error using the response's actual status and status text, so an unregistered upstream status is preserved just as it is by `problemDetails` and `toProblemDetails`. When `statusText` is empty, the registered title is used, falling back to `Unknown Error` for an unregistered status. A readable error body is consumed up to the configured byte limit and cancelled when additional data remains. Errors while reading an error body use fallback status 502 unless `status` is supplied.
+An `ok` response produces `Ok<T>`. A non-OK response produces a Problem Details error using the response's actual status and status text, so an unregistered upstream status is preserved just as it is by `problemDetails` and `toProblemDetails`. When `statusText` is empty, the registered title is used, falling back to `Unknown Error` for an unregistered status.
+
+The function never throws synchronously: invalid options produce an error result even when `response.ok` is true. A readable error body is consumed up to the configured byte limit, cancelled when additional data remains or reading/decoding fails, and its lock is released on every exit path. Endlessly empty chunks and invalid UTF-8 produce an error result instead of hanging or emitting a replacement character.
+
+Responses without a readable body are skipped unless `allowTextFallback` is set. With that opt-in, `text()` is read in full and then truncated to the byte budget: the retained detail is bounded, but memory, transfer, and time are not. Errors while reading, decoding, or validating options use fallback status 502 unless `status` is supplied.
+
+For the Web Streams and UTF-8 reasoning behind these guarantees, see [bounded error-body research](../../specs/bounded-error-body-research.md).
 
 ## Shell helpers
 

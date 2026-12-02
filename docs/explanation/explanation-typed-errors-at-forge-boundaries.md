@@ -92,12 +92,19 @@ but blindly copying its body into an error object can be expensive or unsafe.
 and retains a limited amount of response-body detail.
 For readable bodies,
 it stops reading and cancels the stream
-when the configured byte limit is reached.
-The default is 8 KiB.
+when the configured byte limit is reached,
+and releases the reader lock on every exit path.
+Invalid limits return an error result rather than throwing,
+and malformed streams settle instead of hanging.
+The default limit is 8 KiB.
 
 That behavior reflects a trade-off.
 Enough upstream context usually makes an incident diagnosable,
-while a hard limit prevents one error response from becoming unbounded memory or log payload.
+while a byte limit prevents the retained detail from becoming an unbounded log payload.
+The bound applies to streamed bodies, where reading can actually be stopped.
+Text-only Forge wrappers expose no stream:
+their body is skipped unless the caller opts in with `allowTextFallback`,
+because reading one materialises the whole response before any truncation.
 The fallback status for body-reading failures is separate
 because an inability to read diagnostics is
 not necessarily the same failure as the upstream response itself.

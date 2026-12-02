@@ -36,7 +36,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockResolvedValue("workspace missing"),
     };
 
-    const result = await validateHttpResponse(response, "fetch schema");
+    const result = await validateHttpResponse(response, "fetch schema", 502, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(404);
@@ -54,7 +56,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockResolvedValue("short and stout"),
     };
 
-    const result = await validateHttpResponse(response, "brew tea");
+    const result = await validateHttpResponse(response, "brew tea", 502, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(418);
@@ -71,7 +75,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockResolvedValue("workspace missing"),
     };
 
-    const result = await validateHttpResponse(response, "fetch schema");
+    const result = await validateHttpResponse(response, "fetch schema", 502, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(404);
@@ -87,7 +93,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockResolvedValue("upstream failure"),
     };
 
-    const result = await validateHttpResponse(response, "fetch schema");
+    const result = await validateHttpResponse(response, "fetch schema", 502, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(599);
@@ -105,6 +113,7 @@ describe("validateHttpResponse", () => {
     };
 
     const result = await validateHttpResponse(response, "upload data", 502, {
+      allowTextFallback: true,
       maxErrorBodyBytes: 10,
     });
 
@@ -122,6 +131,7 @@ describe("validateHttpResponse", () => {
     };
 
     const result = await validateHttpResponse(response, "upload data", 502, {
+      allowTextFallback: true,
       maxErrorBodyBytes: 2,
     });
 
@@ -232,7 +242,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockRejectedValue(new Error("stream errored")),
     };
 
-    const result = await validateHttpResponse(response, "fetch schema");
+    const result = await validateHttpResponse(response, "fetch schema", 502, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(502);
@@ -246,7 +258,9 @@ describe("validateHttpResponse", () => {
       text: vi.fn().mockRejectedValue(new Error("stream errored")),
     };
 
-    const result = await validateHttpResponse(response, "fetch schema", 400);
+    const result = await validateHttpResponse(response, "fetch schema", 400, {
+      allowTextFallback: true,
+    });
 
     const pd = expectErr(result);
     expect(pd.status).toBe(400);
@@ -262,6 +276,275 @@ describe("validateHttpResponse", () => {
 
     const result = await validateHttpResponse(response, "submit mapping");
     expectOk(result);
+  });
+
+  it("returns an Err instead of throwing for an invalid byte limit", async () => {
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      text: vi.fn(),
+    };
+
+    let result!: ReturnType<typeof validateHttpResponse>;
+    expect(
+      () =>
+        (result = validateHttpResponse(response, "fetch schema", 502, {
+          maxErrorBodyBytes: 0,
+        })),
+    ).not.toThrow();
+
+    const problem = expectErr(await result);
+    expect(problem.status).toBe(502);
+    expect(problem.detail).toContain(
+      "maxErrorBodyBytes must be a positive safe integer",
+    );
+    expect(response.text).not.toHaveBeenCalled();
+  });
+
+  it("returns an Err for an invalid byte limit even when the response is OK", async () => {
+    const response = {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema", 502, {
+        maxErrorBodyBytes: -1,
+      }),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(problem.detail).toContain(
+      "maxErrorBodyBytes must be a positive safe integer",
+    );
+  });
+
+  it("cancels the reader when reading the error body fails", async () => {
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: new TextEncoder().encode("partial"),
+        })
+        .mockRejectedValueOnce(new Error("stream errored")),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema"),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(problem.detail).toContain("stream errored");
+    expect(reader.cancel).toHaveBeenCalledOnce();
+    expect(response.text).not.toHaveBeenCalled();
+  });
+
+  it("cancels the reader when decoding the error body fails", async () => {
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: new Uint8Array([0xff]),
+        })
+        .mockResolvedValue({ done: true }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema"),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(reader.cancel).toHaveBeenCalledOnce();
+    expect(response.text).not.toHaveBeenCalled();
+  });
+
+  it("does not emit a replacement character when the stream ends at the byte limit mid-character", async () => {
+    const emoji = new TextEncoder().encode("🙂");
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: new TextEncoder().encode("A"),
+        })
+        .mockResolvedValueOnce({ done: false, value: emoji.subarray(0, 2) })
+        .mockResolvedValue({ done: true }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const response = {
+      ok: false,
+      status: 413,
+      statusText: "Payload Too Large",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "upload data", 502, {
+        maxErrorBodyBytes: 3,
+      }),
+    );
+
+    expect(problem.detail).toBe(
+      "Failed to upload data: 413 Payload Too Large - A",
+    );
+    expect(problem.detail).not.toContain("\uFFFD");
+    expect(reader.cancel).not.toHaveBeenCalled();
+  });
+
+  it("treats a chunk without a value as a protocol error and cancels the reader", async () => {
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({ done: false, value: undefined })
+        .mockResolvedValue({ done: true }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema"),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(reader.read).toHaveBeenCalledOnce();
+    expect(reader.cancel).toHaveBeenCalledOnce();
+  });
+
+  it("settles after repeated empty chunks instead of looping forever", async () => {
+    const empty = new Uint8Array();
+    let reads = 0;
+    const reader = {
+      read: vi.fn(async () =>
+        reads++ < 64 ? { done: false, value: empty } : { done: true },
+      ),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema"),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(reader.read.mock.calls.length).toBeLessThan(1000);
+    expect(reader.cancel).toHaveBeenCalledOnce();
+  });
+
+  it("does not read a text-only body unless text fallback is enabled", async () => {
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      text: vi.fn().mockResolvedValue("workspace missing"),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema"),
+    );
+
+    expect(response.text).not.toHaveBeenCalled();
+    expect(problem.detail).not.toContain("workspace missing");
+    expect(problem.detail).toContain("404 Not Found");
+  });
+
+  it("releases the reader lock after reading a streamed body to completion", async () => {
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: new TextEncoder().encode("done"),
+        })
+        .mockResolvedValue({ done: true }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      releaseLock: vi.fn(),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    expectErr(await validateHttpResponse(response, "fetch schema"));
+
+    expect(reader.releaseLock).toHaveBeenCalledOnce();
+    expect(reader.cancel).not.toHaveBeenCalled();
+  });
+
+  it("releases the reader lock after a failed read", async () => {
+    const reader = {
+      read: vi.fn().mockRejectedValue(new Error("stream errored")),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      releaseLock: vi.fn(),
+    };
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      body: { getReader: () => reader },
+      text: vi.fn(),
+    };
+
+    expectErr(await validateHttpResponse(response, "fetch schema"));
+
+    expect(reader.cancel).toHaveBeenCalledOnce();
+    expect(reader.releaseLock).toHaveBeenCalledOnce();
+  });
+
+  it("truncates a text-only body when text fallback is explicitly enabled", async () => {
+    const response = {
+      ok: false,
+      status: 413,
+      statusText: "Payload Too Large",
+      text: vi.fn().mockResolvedValue("0123456789abcdef"),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "upload data", 502, {
+        allowTextFallback: true,
+        maxErrorBodyBytes: 10,
+      }),
+    );
+
+    expect(response.text).toHaveBeenCalledOnce();
+    expect(problem.detail).toContain("0123456789… [truncated]");
+    expect(problem.detail).not.toContain("abcdef");
   });
 });
 
@@ -331,7 +614,10 @@ function expectedBody(body: string, limit: number) {
   return prefix === body ? body : `${prefix}… [truncated]`;
 }
 
-const detailPrefix = "Failed to upload data: 413 Payload Too Large - ";
+const detailBase = "Failed to upload data: 413 Payload Too Large";
+function expectedDetail(bodyText: string): string {
+  return bodyText ? `${detailBase} - ${bodyText}` : detailBase;
+}
 
 describe("bounded error-body properties", () => {
   it("does not truncate at the exact limit when only empty chunks follow", async () => {
@@ -345,7 +631,7 @@ describe("bounded error-body properties", () => {
         maxErrorBodyBytes: 1,
       }),
     );
-    expect(problem.detail).toBe(`${detailPrefix}A`);
+    expect(problem.detail).toBe(expectedDetail("A"));
     expect(reader.cancel).not.toHaveBeenCalled();
   });
 
@@ -360,12 +646,11 @@ describe("bounded error-body properties", () => {
         };
         const problem = expectErr(
           await validateHttpResponse(response, "upload data", 502, {
+            allowTextFallback: true,
             maxErrorBodyBytes: limit,
           }),
         );
-        expect(problem.detail).toBe(
-          `${detailPrefix}${expectedBody(body, limit)}`,
-        );
+        expect(problem.detail).toBe(expectedDetail(expectedBody(body, limit)));
       }),
       { numRuns: 100 },
     );
@@ -397,7 +682,7 @@ describe("bounded error-body properties", () => {
             /^\uFEFF/,
             "",
           );
-          expect(problem.detail).toBe(`${detailPrefix}${decodedPrefix}`);
+          expect(problem.detail).toBe(expectedDetail(decodedPrefix));
           expect(response.text).not.toHaveBeenCalled();
           expect(reader.cancel).toHaveBeenCalledTimes(
             bytes.length > limit ? 1 : 0,
