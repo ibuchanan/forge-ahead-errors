@@ -52,7 +52,7 @@ function fetchJson<T>(
 }
 ```
 
-A rejected request becomes a 502 Problem Details value with the supplied context. A completed request with a non-OK HTTP response instead retains the response’s status and status text; for a streamed body, diagnostic detail is bounded to 8 KiB by default. Forge-style text-only wrappers expose no stream, so `validateHttpResponse` does not read them unless you pass `{ allowTextFallback: true }`. That opt-in materialises the whole body before truncating it: it bounds the retained detail, not memory, transfer, or time.
+A rejected request becomes a 502 Problem Details value with the supplied context. A completed request with a non-OK HTTP response instead retains the response’s status and status text; for a streamed body, the retained upstream body slice is bounded to 8 KiB by default before sanitisation. Forge-style text-only wrappers expose no stream, so `validateHttpResponse` does not read them unless you pass `{ allowTextFallback: true }`. That opt-in materialises the whole body before truncating it: it bounds the retained detail, not memory, transfer, or time.
 
 ## Call a Jira REST API with `requestJira`
 

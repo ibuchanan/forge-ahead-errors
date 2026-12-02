@@ -74,13 +74,19 @@ Only enable `diagnostics` where the thrown value is yours or trusted:
   so enable it deliberately for errors whose payload you control.
 - Cause depth is capped at 5 entries by default.
   A cyclic chain stops at the repeated ancestor and sets `causesTruncated`.
-- Captured text has control characters removed and is length-bounded.
+- Captured text has control characters removed, common credential shapes
+  redacted, and is length-bounded.
   Custom properties are converted to JSON-safe values, so the result
   survives `JSON.stringify`.
 
-Diagnostic fields are still application data. Treat them as logs, not as a
-public response body. A later redaction layer cannot know which values your
-app considers sensitive, so review `properties` before enabling it broadly.
+The redaction policy is bounded to conventional credential shapes:
+credential-shaped key/value pairs, `Bearer` and `Basic` credentials,
+URL userinfo, private-key blocks, and well-known token prefixes.
+It cannot know which values your app considers sensitive,
+so review `properties` before enabling it broadly.
+Diagnostic fields are still application data.
+Treat them as logs, not as a public response body,
+and never include secrets in text you emit in the first place.
 
 ## Stay within Forge log limits
 

@@ -8,6 +8,8 @@
  * read defensively because V8 exposes it through an accessor.
  */
 
+import { sanitiseText } from "./sanitise";
+
 /** Options controlling which diagnostic extensions are captured. */
 export interface DiagnosticCaptureOptions {
   /** Include a sanitised stack trace. Defaults to true. */
@@ -46,18 +48,6 @@ const MAX_ARRAY_ITEMS = 32;
 const TRUNCATION_SUFFIX = "… [truncated]";
 const OMITTED_PROPERTY_NAMES = new Set(["name", "message", "stack", "cause"]);
 
-// C0 and C1 control characters, except newline (0x0A) and tab (0x09).
-// Removing them keeps a captured stack from forging terminal output.
-function isForbiddenControlCharacter(codePoint: number): boolean {
-  if (codePoint === 0x09 || codePoint === 0x0a) {
-    return false;
-  }
-  return (
-    (codePoint >= 0x00 && codePoint <= 0x1f) ||
-    (codePoint >= 0x7f && codePoint <= 0x9f)
-  );
-}
-
 function boundedInteger(value: number | undefined, fallback: number): number {
   if (value === undefined) {
     return fallback;
@@ -66,21 +56,6 @@ function boundedInteger(value: number | undefined, fallback: number): number {
     return fallback;
   }
   return value;
-}
-
-function sanitiseText(value: string, maxLength: number): string {
-  let cleaned = "";
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (isForbiddenControlCharacter(codePoint)) {
-      continue;
-    }
-    if (cleaned.length + character.length > maxLength) {
-      return `${cleaned}${TRUNCATION_SUFFIX}`;
-    }
-    cleaned += character;
-  }
-  return cleaned;
 }
 
 function isErrorInstance(value: unknown): value is Error {
@@ -151,6 +126,7 @@ function toJsonSafe(
   }
   switch (typeof value) {
     case "string":
+      return sanitiseText(value, MAX_MESSAGE_LENGTH);
     case "boolean":
       return value;
     case "number":
@@ -185,8 +161,12 @@ function toJsonSafe(
       const name = readStringProperty(object, "name");
       const message = readStringProperty(object, "message");
       return {
-        ...(name !== undefined && { name }),
-        ...(message !== undefined && { message }),
+        ...(name !== undefined && {
+          name: sanitiseText(name, MAX_MESSAGE_LENGTH),
+        }),
+        ...(message !== undefined && {
+          message: sanitiseText(message, MAX_MESSAGE_LENGTH),
+        }),
       };
     }
     if (Array.isArray(object)) {

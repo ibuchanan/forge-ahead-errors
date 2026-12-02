@@ -573,6 +573,48 @@ describe("validateHttpResponse", () => {
     expect(problem.detail).toContain("0123456789… [truncated]");
     expect(problem.detail).not.toContain("abcdef");
   });
+
+  it("falls back to the registered title when statusText is only control characters", async () => {
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "\u0007",
+      text: vi.fn().mockResolvedValue(""),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch schema", 502, {
+        allowTextFallback: true,
+      }),
+    );
+
+    expect(problem.title).toBe("Not Found");
+    expect(problem.detail).toBe("Failed to fetch schema: 404 Not Found");
+  });
+
+  it("removes control characters and redacts secrets from upstream detail", async () => {
+    const response = {
+      ok: false,
+      status: 400,
+      statusText: "Bad\u001bRequest",
+      text: vi
+        .fn()
+        .mockResolvedValue(
+          "denied\u0007 for api_key=sk_live_1234567890abcdef\nnext line",
+        ),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "fetch data", 502, {
+        allowTextFallback: true,
+      }),
+    );
+
+    expect(problem.title).toBe("BadRequest");
+    expect(problem.detail).not.toContain("\u0007");
+    expect(problem.detail).not.toContain("sk_live_1234567890abcdef");
+    expect(problem.detail).toContain("\nnext line");
+  });
 });
 
 // Valid Unicode scalar values deliberately include 1-, 2-, 3-, and 4-byte UTF-8.
@@ -641,6 +683,29 @@ function expectedBody(body: string, limit: number) {
   return prefix === body ? body : `${prefix}… [truncated]`;
 }
 
+// The package removes C0/C1 controls except newline and tab from emitted detail.
+// Spell that rule out here rather than calling the implementation under test.
+function expectedSanitised(body: string): string {
+  return Array.from(body)
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return (
+        codePoint === 0x09 ||
+        codePoint === 0x0a ||
+        !(
+          (codePoint >= 0x00 && codePoint <= 0x1f) ||
+          (codePoint >= 0x7f && codePoint <= 0x9f)
+        )
+      );
+    })
+    .join("");
+}
+
+// Bounded-body properties exercise byte boundaries, not the redaction policy.
+// Skip the rare generated body that happens to contain a credential shape.
+const redactionTrigger =
+  /(authorization|cookie|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|private[_-]?key|bearer|basic|:\/\/|-----BEGIN|gh[pousr]_|github_pat_|xox[baprs]-|sk-|sk_live_|rk_live_|AIza|eyJ)/i;
+
 const detailBase = "Failed to upload data: 413 Payload Too Large";
 function expectedDetail(bodyText: string): string {
   return bodyText ? `${detailBase} - ${bodyText}` : detailBase;
@@ -665,6 +730,7 @@ describe("bounded error-body properties", () => {
   it("retains exactly the complete-character prefix within the byte budget for text wrappers", async () => {
     await fc.assert(
       fc.asyncProperty(boundedBody, async ({ body, limit }) => {
+        fc.pre(!redactionTrigger.test(body));
         const response = {
           ok: false,
           status: 413,
@@ -677,7 +743,9 @@ describe("bounded error-body properties", () => {
             maxErrorBodyBytes: limit,
           }),
         );
-        expect(problem.detail).toBe(expectedDetail(expectedBody(body, limit)));
+        expect(problem.detail).toBe(
+          expectedDetail(expectedSanitised(expectedBody(body, limit))),
+        );
       }),
       { numRuns: 100 },
     );
@@ -686,6 +754,7 @@ describe("bounded error-body properties", () => {
   it("preserves bounded detail across byte chunking and empty chunks", async () => {
     await fc.assert(
       fc.asyncProperty(boundedBody, async ({ body, limit, cuts }) => {
+        fc.pre(!redactionTrigger.test(body));
         const bytes = new TextEncoder().encode(body);
         const offsets = [0, ...[...cuts].sort((a, b) => a - b), bytes.length];
         const partitioned = offsets
@@ -709,7 +778,9 @@ describe("bounded error-body properties", () => {
             /^\uFEFF/,
             "",
           );
-          expect(problem.detail).toBe(expectedDetail(decodedPrefix));
+          expect(problem.detail).toBe(
+            expectedDetail(expectedSanitised(decodedPrefix)),
+          );
           expect(response.text).not.toHaveBeenCalled();
           expect(reader.cancel).toHaveBeenCalledTimes(
             bytes.length > limit ? 1 : 0,

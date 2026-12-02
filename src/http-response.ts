@@ -12,6 +12,7 @@ import {
   resolveStandardTitle,
   toProblemDetails,
 } from "./problem-details";
+import { sanitiseText } from "./sanitise";
 
 interface HttpLikeBodyReader {
   read(): Promise<{ done: boolean; value?: Uint8Array }>;
@@ -161,7 +162,9 @@ function getMaxErrorBodyBytes(
  *
  * A readable body is consumed up to `maxErrorBodyBytes`, cancelled on overflow
  * or failure, and its lock is released on every exit path. Malformed streams
- * (missing or endlessly empty chunks, invalid UTF-8) settle as errors.
+ * (missing or endlessly empty chunks, invalid UTF-8) settle as errors. Retained
+ * body text is sanitised before it enters `detail`: control characters are
+ * removed and common credential shapes are redacted.
  * Text-only response wrappers are not read unless `allowTextFallback` is set;
  * even then the whole body is materialised before truncation, so that path
  * cannot bound memory, transfer or time.
@@ -200,13 +203,16 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
     ),
     (e) => toProblemDetails(e, status),
   ).andThen((errorText) => {
-    const title = response.statusText || resolveStandardTitle(response.status);
+    const title =
+      sanitiseText(response.statusText) ||
+      resolveStandardTitle(response.status);
     const outcome = `Failed to ${context}: ${response.status} ${title}`;
+    const detail = sanitiseText(errorText);
     return errAsync(
       buildStandardProblem(
         response.status,
         title,
-        errorText ? `${outcome} - ${errorText}` : outcome,
+        detail ? `${outcome} - ${detail}` : outcome,
       ),
     );
   });

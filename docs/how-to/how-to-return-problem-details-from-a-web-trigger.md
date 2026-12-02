@@ -14,6 +14,7 @@ See the [Forge web-trigger event reference](https://developer.atlassian.com/plat
 
 ```ts
 import {
+  problemDetails,
   toProblemDetails,
   validateHttpResponse,
   type ProblemDetails,
@@ -40,7 +41,8 @@ function problemResponse(problem: ProblemDetails): WebTriggerResponse {
 
 ## Map expected failures to a response
 
-Convert malformed input into a 400 Problem Details response at the handler boundary:
+Convert malformed input into a fixed 400 Problem Details response at the handler boundary.
+Use a message you control: do not reflect the parser's message, which may quote the request body.
 
 ```ts
 export async function trigger(request: {
@@ -48,11 +50,19 @@ export async function trigger(request: {
   method: string;
 }): Promise<WebTriggerResponse> {
   if (request.method !== "POST") {
-    return problemResponse(toProblemDetails("Only POST is supported", 405));
+    return problemResponse(problemDetails(405, "Only POST is supported"));
+  }
+
+  let input: unknown;
+  try {
+    input = JSON.parse(request.body ?? "{}");
+  } catch {
+    return problemResponse(
+      problemDetails(400, "Request body must be valid JSON"),
+    );
   }
 
   try {
-    const input = JSON.parse(request.body ?? "{}");
     const widget = await createWidget(input);
 
     return {
@@ -62,19 +72,49 @@ export async function trigger(request: {
       body: JSON.stringify(widget),
     };
   } catch (error) {
-    return problemResponse(toProblemDetails(error, 400, "create widget"));
+    return internalErrorResponse(error, "create widget");
   }
 }
 ```
-
-`toProblemDetails` leaves a value that is already shaped like Problem Details unchanged.
-Other thrown values become a package-generated value using the supplied status and context.
 
 One status policy applies across the package: an explicitly supplied status is preserved,
 even when the package does not register it.
 Unregistered statuses use the generic title `Unknown Error`.
 `StandardError.getOrDefault` is the only API that substitutes 500,
 because it is a registry lookup rather than a constructor.
+
+## Do not return internal detail to callers
+
+Forge does not authenticate web-trigger URLs.
+A `detail` that describes an internal failure can disclose file paths,
+upstream responses, or credentials.
+Build the diagnostic problem for the log, then return a message you control:
+
+```ts
+function internalErrorResponse(
+  error: unknown,
+  context: string,
+): WebTriggerResponse {
+  const problem = toProblemDetails(error, { context });
+
+  // Forge backend console output appears in Developer Console Logs and
+  // through `forge logs`.
+  console.error(
+    JSON.stringify({ status: problem.status, detail: problem.detail }),
+  );
+
+  return problemResponse(problemDetails(500, "An unexpected error occurred."));
+}
+```
+
+Treat `detail` as untrusted text even after the package has sanitised it.
+The package removes control characters and redacts common credential shapes,
+but it cannot know which values your app considers sensitive.
+Use a fixed caller-facing message for unexpected failures,
+and escape `detail` at any presentation boundary.
+If a domain failure is genuinely safe to disclose,
+return it explicitly, for example
+`problemResponse(problemDetails(problem.status, problem.detail))`.
 
 ## Preserve an upstream HTTP failure
 
@@ -92,21 +132,38 @@ return result.match(
     headers: { "Content-Type": ["application/json"] },
     body: JSON.stringify(await upstreamResponse.json()),
   }),
-  problemResponse,
+  (problem) => {
+    // The upstream body can contain internal detail. Log it server-side.
+    console.error(JSON.stringify(problem));
+
+    return problemResponse(
+      problemDetails(
+        problem.status ?? 502,
+        "The upstream service rejected the request.",
+      ),
+    );
+  },
 );
 ```
 
-This preserves the upstream status and status text in the emitted Problem Details,
+The problem emitted by `validateHttpResponse` preserves the upstream status and status text for the log,
 including an unregistered upstream status.
+The response above keeps the upstream status but replaces the title and detail.
 When the upstream response has an empty `statusText`,
-the emitted title falls back to the registered title or `Unknown Error`.
-For a streamed body, diagnostic detail is capped at 8 KiB;
+the logged title falls back to the registered title or `Unknown Error`.
+For a streamed body, the retained upstream body slice is capped at 8 KiB
+before sanitisation;
 pass `{ maxErrorBodyBytes }`
 when a different positive safe-integer limit is needed.
 Forge wrappers that expose only `text()` are not read by default.
 If you need their body detail, pass `{ allowTextFallback: true }`:
 the whole body is materialised before truncation, so this bounds the detail
 but not memory, transfer, or time. Avoid it for untrusted or very large bodies.
+
+The package removes control characters and redacts common credential shapes
+from the upstream detail before it enters the problem document,
+but that redaction is not exhaustive.
+Do not return upstream detail to unauthenticated callers.
 
 ## Keep authentication separate
 

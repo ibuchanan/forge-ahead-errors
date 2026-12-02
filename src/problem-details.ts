@@ -10,6 +10,7 @@ import {
   captureDiagnostics,
   type DiagnosticCaptureOptions,
 } from "./diagnostics";
+import { sanitiseText } from "./sanitise";
 
 /**
  * RFC 9457: Problem Details for HTTP APIs
@@ -23,6 +24,11 @@ export interface ProblemDetails {
   type?: string;
   title?: string;
   status?: number;
+  /**
+   * Untrusted human-readable explanation. Generated problems remove C0/C1
+   * control characters and redact common credential shapes before the text
+   * reaches this member; escape it at any presentation boundary.
+   */
   detail?: string;
   instance?: string;
   timestamp?: string;
@@ -340,9 +346,9 @@ export function buildStandardProblem(
   const { timestamp, instance } = options ?? {};
   return {
     type: standardProblemType(status),
-    title,
+    title: sanitiseText(title),
     status,
-    detail: message,
+    detail: sanitiseText(message),
     instance: instance,
     timestamp: timestamp ?? new Date().toISOString(),
   };

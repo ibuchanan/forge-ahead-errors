@@ -44,6 +44,8 @@ requireManifestPath(undefined).match(
 );
 ```
 
+`detail` is untrusted text. Generated problems remove control characters and redact common credential shapes, but escape it at any presentation boundary. See [Untrusted detail text](docs/reference/reference.md#untrusted-detail-text).
+
 `StandardError` provides conventional HTTP errors. For your own stable problem types and codes (including CLI or JSON-RPC errors), create a separate application catalog rather than changing the shared HTTP registry. See [How to create a downstream error registry](docs/how-to/how-to-create-a-downstream-error-registry.md).
 
 ## Choose your next step

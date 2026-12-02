@@ -1163,6 +1163,159 @@ describe("toProblemDetails", () => {
   });
 });
 
+describe("untrusted detail text", () => {
+  it("removes C0 and C1 control characters from generated detail, keeping newline and tab", () => {
+    const detail = "before\u0000\u0007\u000b\u001b\u0085\u009bmid\nafter\tend";
+
+    expect(problemDetails(400, detail).detail).toBe("beforemid\nafter\tend");
+  });
+
+  it("redacts common secret shapes from generated detail", () => {
+    const detail = [
+      "Authorization: Bearer abc123",
+      "api_key=sk_live_1234567890abcdef",
+      "token=abcdef1234567890",
+      "AWS_SECRET_ACCESS_KEY=awssecretvalue",
+      "x-api-key: headerkeyvalue",
+      "postgres://user:hunter2@db.example.com/app",
+      '{"password":"hunter2"}',
+      "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEsecretkeymaterial\n-----END RSA PRIVATE KEY-----",
+    ].join(" | ");
+
+    const output = problemDetails(502, detail).detail;
+
+    for (const secret of [
+      "abc123",
+      "sk_live_1234567890abcdef",
+      "abcdef1234567890",
+      "awssecretvalue",
+      "headerkeyvalue",
+      "hunter2",
+      "eyJhbGciOiJIUzI1NiJ9",
+      "MIIEsecretkeymaterial",
+    ]) {
+      expect(output).not.toContain(secret);
+    }
+    expect(output).not.toContain("PRIVATE KEY");
+    expect(output).toContain("[REDACTED]");
+  });
+
+  it("leaves harmless text unchanged", () => {
+    const detail =
+      "Failed to update token cache: unexpected newline\ntab\tkept";
+
+    expect(problemDetails(500, detail).detail).toBe(detail);
+  });
+
+  it("redacts secrets from captured diagnostics", () => {
+    const error = Object.assign(
+      new Error("token=ghp_abcdefghijklmnopqrstuvwxyz"),
+      { connection: "postgres://user:hunter2@db.example.com/app" },
+    );
+    error.cause = new Error("Authorization: Bearer abc123");
+    error.stack =
+      "Error: token=ghp_abcdefghijklmnopqrstuvwxyz\n    at doWork (app.ts:1:2)";
+
+    const pd = toProblemDetails(error, { diagnostics: { properties: true } });
+    const diagnostics = pd.diagnostics as ProblemDiagnostics;
+
+    expect(diagnostics.stack).not.toContain("ghp_");
+    expect(diagnostics.causes?.[0].message).not.toContain("abc123");
+    expect(diagnostics.properties?.connection).not.toContain("hunter2");
+    expect(JSON.stringify(diagnostics)).not.toContain("hunter2");
+  });
+
+  it("redacts secrets from StandardError output too", () => {
+    const pd = expectErr(
+      StandardError.getOrDefault(502).error("password=hunter2"),
+    );
+
+    expect(pd.detail).not.toContain("hunter2");
+    expect(pd.detail).toContain("[REDACTED]");
+  });
+
+  const alphanumeric = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const tokenBody = fc
+    .array(fc.constantFrom(...alphanumeric), {
+      minLength: 20,
+      maxLength: 40,
+    })
+    .map((characters) => characters.join(""));
+
+  const credential = fc.oneof(
+    tokenBody.map((token) => ({ token, text: `api_key=${token}` })),
+    tokenBody.map((token) => ({ token, text: `password: ${token}` })),
+    tokenBody.map((token) => ({
+      token,
+      text: `Authorization: Bearer ${token}`,
+    })),
+    tokenBody.map((token) => ({
+      token,
+      text: `postgres://user:${token}@db.example.com/app`,
+    })),
+    tokenBody.map((token) => ({ token, text: `ghp_${token}` })),
+    tokenBody.map((token) => ({ token, text: `sk-${token}` })),
+  );
+
+  it("never emits a generated credential shape in detail", () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 20 }),
+        credential,
+        fc.string({ maxLength: 20 }),
+        (before, { token, text }, after) => {
+          const detail = problemDetails(
+            400,
+            `${before} ${text} ${after}`,
+          ).detail;
+
+          expect(detail).not.toContain(token);
+          expect(detail).toContain("[REDACTED]");
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  const forbiddenControl = fc
+    .oneof(
+      fc.integer({ min: 0x00, max: 0x1f }),
+      fc.integer({ min: 0x7f, max: 0x9f }),
+    )
+    .filter((codePoint) => codePoint !== 0x09 && codePoint !== 0x0a);
+
+  it("never emits C0 or C1 controls other than newline and tab", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.string({ maxLength: 12 }), forbiddenControl), {
+          maxLength: 8,
+        }),
+        (fragments) => {
+          const input = fragments
+            .map(
+              ([text, codePoint]) =>
+                `${text}${String.fromCodePoint(codePoint)}`,
+            )
+            .join("");
+          const detail = problemDetails(400, input).detail;
+
+          for (const character of detail) {
+            const codePoint = character.codePointAt(0) ?? 0;
+            const isForbidden =
+              codePoint !== 0x09 &&
+              codePoint !== 0x0a &&
+              ((codePoint >= 0x00 && codePoint <= 0x1f) ||
+                (codePoint >= 0x7f && codePoint <= 0x9f));
+            expect(isForbidden).toBe(false);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+});
+
 describe("problemDetails", () => {
   it("should return a ProblemDetails, not a Result, for a registered status code", () => {
     const pd = problemDetails(404, "Resource not found");
