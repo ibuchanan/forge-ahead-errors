@@ -13,6 +13,15 @@ import { describe, expect, it, vi } from "vitest";
 import { validateHttpResponse } from "../src/errors";
 import { expectErr, expectOk } from "../src/testing";
 
+function headerBag(values: Record<string, string>) {
+  const byName = new Map(
+    Object.entries(values).map(([name, value]) => [name.toLowerCase(), value]),
+  );
+  return {
+    get: (name: string) => byName.get(name.toLowerCase()) ?? null,
+  };
+}
+
 describe("validateHttpResponse", () => {
   it("builds its failure problem without the neverthrow internal unwrap helper", async () => {
     const response = {
@@ -614,6 +623,189 @@ describe("validateHttpResponse", () => {
     expect(problem.detail).not.toContain("\u0007");
     expect(problem.detail).not.toContain("sk_live_1234567890abcdef");
     expect(problem.detail).toContain("\nnext line");
+  });
+
+  it("carries retry-after and rate-limit metadata from a Jira-style 429", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-10-08T14:59:00Z"));
+    try {
+      const response = {
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: headerBag({
+          "Retry-After": "1",
+          "RateLimit-Reason": "jira-burst-based",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "2025-10-08T15:00:00Z",
+        }),
+        text: vi.fn().mockResolvedValue("slow down"),
+      };
+
+      const problem = expectErr(
+        await validateHttpResponse(response, "read issue", 502, {
+          allowTextFallback: true,
+        }),
+      );
+
+      expect(problem.status).toBe(429);
+      expect(problem.retryAfter).toBe(1);
+      expect(problem.rateLimit).toEqual({
+        reason: "jira-burst-based",
+        remaining: 0,
+        resetAfterSeconds: 60,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("carries retry-after and rate-limit metadata from a Confluence-style 429", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-10-08T14:59:00Z"));
+    try {
+      const response = {
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: headerBag({
+          "Retry-After": "1847",
+          "RateLimit-Reason": "confluence-quota-global-based",
+          "X-RateLimit-Limit": "100",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "2025-10-08T15:00:00Z",
+        }),
+        text: vi.fn().mockResolvedValue("quota exhausted"),
+      };
+
+      const problem = expectErr(
+        await validateHttpResponse(response, "read page", 502, {
+          allowTextFallback: true,
+        }),
+      );
+
+      expect(problem.status).toBe(429);
+      expect(problem.retryAfter).toBe(1847);
+      expect(problem.rateLimit).toEqual({
+        reason: "confluence-quota-global-based",
+        limit: 100,
+        remaining: 0,
+        resetAfterSeconds: 60,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("normalises an HTTP-date Retry-After to an ISO timestamp", async () => {
+    const response = {
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: headerBag({
+        "Retry-After": "Wed, 08 Oct 2025 15:00:00 GMT",
+      }),
+      text: vi.fn().mockResolvedValue("slow down"),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "read issue", 502, {
+        allowTextFallback: true,
+      }),
+    );
+
+    expect(problem.retryAfter).toBe("2025-10-08T15:00:00.000Z");
+  });
+
+  it("derives retry-after from a Forge epoch-second reset header", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2025-10-08T14:58:00Z"));
+    try {
+      const response = {
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: headerBag({
+          "X-Ratelimit-Limit": "20",
+          "X-Ratelimit-Remaining": "0",
+          "X-Ratelimit-Reset": "1759935600",
+        }),
+        text: vi.fn().mockResolvedValue("throttled"),
+      };
+
+      const problem = expectErr(
+        await validateHttpResponse(response, "invoke trigger", 502, {
+          allowTextFallback: true,
+        }),
+      );
+
+      expect(problem.retryAfter).toBe(120);
+      expect(problem.rateLimit).toEqual({
+        limit: 20,
+        remaining: 0,
+        resetAfterSeconds: 120,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps retry metadata when reading a 429 body fails", async () => {
+    const response = {
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: headerBag({ "Retry-After": "30" }),
+      text: vi.fn().mockRejectedValue(new Error("stream errored")),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "read issue", 502, {
+        allowTextFallback: true,
+      }),
+    );
+
+    expect(problem.status).toBe(502);
+    expect(problem.retryAfter).toBe(30);
+  });
+
+  it("omits retry metadata when no relevant headers are present", async () => {
+    const response = {
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: headerBag({ "Content-Type": "text/plain" }),
+      text: vi.fn().mockResolvedValue("slow down"),
+    };
+
+    const problem = expectErr(
+      await validateHttpResponse(response, "read issue", 502, {
+        allowTextFallback: true,
+      }),
+    );
+
+    expect(problem).not.toHaveProperty("retryAfter");
+    expect(problem).not.toHaveProperty("rateLimit");
+  });
+
+  it("ignores invalid Retry-After values instead of treating them as dates", async () => {
+    for (const retryAfter of ["soon", "1.5"]) {
+      const response = {
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: headerBag({ "Retry-After": retryAfter }),
+        text: vi.fn().mockResolvedValue("slow down"),
+      };
+
+      const problem = expectErr(
+        await validateHttpResponse(response, "read issue", 502, {
+          allowTextFallback: true,
+        }),
+      );
+
+      expect(problem).not.toHaveProperty("retryAfter");
+    }
   });
 });
 

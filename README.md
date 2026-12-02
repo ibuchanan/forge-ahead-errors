@@ -51,8 +51,8 @@ requireManifestPath(undefined).match(
 ## Choose your next step
 
 - **Learn by doing:** [validate an upstream response in a Forge function](docs/tutorial/tutorial-validate-upstream-responses.md).
-- **Solve a task:** [return Problem Details from a web trigger](docs/how-to/how-to-return-problem-details-from-a-web-trigger.md), [define domain problems and codes](docs/how-to/how-to-define-domain-problems.md), [use Results with Forge fetches](docs/how-to/how-to-use-results-with-forge-fetch.md), or [log diagnostic details in the Forge Developer Console](docs/how-to/how-to-log-diagnostic-details.md).
-- **Look up the API:** [API reference](docs/reference/reference.md), including `validateHttpResponse`, `StandardError`, Problem Details types, and the `@forge-ahead/errors/testing` helpers.
+- **Solve a task:** [return Problem Details from a web trigger](docs/how-to/how-to-return-problem-details-from-a-web-trigger.md), [define domain problems and codes](docs/how-to/how-to-define-domain-problems.md), [use Results with Forge fetches](docs/how-to/how-to-use-results-with-forge-fetch.md), [handle rate limits and GraphQL errors](docs/how-to/how-to-handle-rate-limits-and-graphql-errors.md), or [log diagnostic details in the Forge Developer Console](docs/how-to/how-to-log-diagnostic-details.md).
+- **Look up the API:** [API reference](docs/reference/reference.md), including `validateHttpResponse`, `adaptGraphQLResult`, `StandardError`, Problem Details types, and the `@forge-ahead/errors/testing` helpers.
 - **Understand the design:** [typed errors at Forge boundaries](docs/explanation/explanation-typed-errors-at-forge-boundaries.md).
 
 Import the root entry in application code, including Forge functions and frontend bundles. The `@forge-ahead/errors/testing` helpers depend on Vitest and Node built-ins (`node:util`), so use them only in Node-based tests: import them with ESM, and never bundle them into Forge function code or Custom UI / UI Kit frontend bundles.

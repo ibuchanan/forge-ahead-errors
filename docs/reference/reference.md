@@ -228,8 +228,11 @@ Fetch-compatible response contract accepted by `validateHttpResponse`.
 | `ok`         | `boolean`                                         |
 | `status`     | `number`                                          |
 | `statusText` | `string`                                          |
+| `headers`    | Optional or null `HttpLikeHeaders` with `get()`   |
 | `body`       | Optional or null readable body with `getReader()` |
 | `text`       | `() => Promise<string>`                           |
+
+`headers` is optional so minimal response wrappers remain valid. When present, its `get(name)` method follows Fetch `Headers` semantics: names are matched case-insensitively and an absent header returns `null` or `undefined`. A real `Response` object satisfies this contract.
 
 ### `ValidateHttpResponseOptions`
 
@@ -246,7 +249,7 @@ function validateHttpResponse<T extends HttpLikeResponse>(
   context: string,
   status?: number,
   options?: ValidateHttpResponseOptions,
-): ResultAsync<T, ProblemDetails>;
+): ResultAsync<T, HttpProblemDetails>;
 ```
 
 An `ok` response produces `Ok<T>`. A non-OK response produces a Problem Details error using the response's actual status and status text, so an unregistered upstream status is preserved just as it is by `problemDetails` and `toProblemDetails`. When `statusText` is empty, the registered title is used, falling back to `Unknown Error` for an unregistered status.
@@ -257,7 +260,88 @@ Responses without a readable body are skipped unless `allowTextFallback` is set.
 
 Upstream body text is embedded in `detail`, so the generated problem applies the control-character removal and credential redaction described under [Untrusted detail text](#untrusted-detail-text). That redaction is not exhaustive; do not return upstream detail to untrusted callers.
 
-For the Web Streams and UTF-8 reasoning behind these guarantees, see [bounded error-body research](../../specs/bounded-error-body-research.md).
+When the response exposes `headers`, the emitted problem also preserves rate-limit evidence as the `retryAfter` and `rateLimit` extensions described below. A non-OK response with no relevant headers simply omits those members.
+
+For the Web Streams and UTF-8 reasoning behind these guarantees, see [bounded error-body research](../../specs/bounded-error-body-research.md). For the Forge and Atlassian error shapes that motivate the rate-limit and GraphQL extensions, see [Forge error shapes research](../../specs/forge-error-shapes-research.md).
+
+### `HttpProblemDetails`
+
+A problem returned by `validateHttpResponse`, extended with optional rate-limit members. These are RFC 9457 extension members; clients that do not recognise them must ignore them.
+
+| Property     | Type               | Description                                                                      |
+| ------------ | ------------------ | -------------------------------------------------------------------------------- |
+| `retryAfter` | `number \| string` | Delay in seconds for a `Retry-After` delay, or an ISO 8601 timestamp for a date. |
+| `rateLimit`  | `RateLimitInfo`    | Rate-limit metadata copied from the upstream response headers.                   |
+
+### `RateLimitInfo`
+
+| Property            | Type     | Source                                           |
+| ------------------- | -------- | ------------------------------------------------ |
+| `reason`            | `string` | `RateLimit-Reason`                               |
+| `limit`             | `number` | `X-RateLimit-Limit`                              |
+| `remaining`         | `number` | `X-RateLimit-Remaining`                          |
+| `resetAfterSeconds` | `number` | `X-RateLimit-Reset`, computed at adaptation time |
+| `policy`            | `string` | `RateLimit-Policy`, falling back to `RateLimit`  |
+
+Header parsing is deliberately tolerant:
+
+- `Retry-After` accepts RFC 9110 delay-seconds or an HTTP-date. A delay is preserved as a number of seconds; a date is normalised to an ISO 8601 string. Unparseable values are ignored.
+- `X-RateLimit-Reset` accepts an ISO 8601 timestamp, as Jira and Confluence send, or seconds since the Unix epoch, as Forge platform throttling sends. `resetAfterSeconds` is `max(0, reset - now)`, rounded up.
+- If `Retry-After` is absent but a reset header is present, `retryAfter` is derived from `resetAfterSeconds`.
+- Non-numeric or negative limit values are ignored rather than emitted as `NaN`.
+- `retryAfter` and `rateLimit` are omitted when no relevant header is present or when the response has no `headers` member.
+
+The package preserves evidence, not policy. A Jira burst `Retry-After: 1` is a minimum, not a complete backoff schedule. Backoff, jitter, idempotency, retry caps, and mapping a delay to `InvocationError.retryAfter` remain the application's responsibility. See [How to handle rate limits and GraphQL errors](../how-to/how-to-handle-rate-limits-and-graphql-errors.md).
+
+## GraphQL response adaptation
+
+### `adaptGraphQLResult`
+
+```ts
+function adaptGraphQLResult<T>(
+  response: HttpLikeResponse,
+  context: string,
+  options?: GraphQLAdaptationOptions,
+): ResultAsync<GraphQLResponse<T>, ProblemDetails>;
+```
+
+GraphQL field errors can arrive with HTTP 200 and an `errors` array, so `response.ok === true` says nothing about GraphQL correctness. `adaptGraphQLResult` applies `validateHttpResponse` first, then parses the JSON envelope:
+
+- A non-OK transport response produces the same problem as `validateHttpResponse`, including rate-limit metadata. The GraphQL body is not parsed.
+- An OK response with a non-empty `errors` array produces a `GraphQLProblemDetails` error value. `detail` comes from the first error message; every entry is preserved in `graphqlErrors`.
+- An OK response without `errors` produces the parsed `GraphQLResponse<T>`.
+- A body that is not JSON, not a JSON object, or has a malformed `errors` member produces a 502 problem instead of throwing.
+- GraphQL error messages are treated like other untrusted text: control characters are removed and common credential shapes are redacted.
+
+The adapter reads the response body in full to parse JSON. GraphQL response sizes are controlled by the query the app sends, so the helper does not impose a separate body limit. Bound an arbitrary untrusted body before handing it to the adapter if that is not true for your caller.
+
+### `GraphQLAdaptationOptions`
+
+| Property            | Type      | Default | Description                                                                                           |
+| ------------------- | --------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `allowPartialData`  | `boolean` | `false` | Return parsed payload when both `data` and `errors` are present, instead of producing an error value. |
+| `maxErrorBodyBytes` | `number`  | `8192`  | Transport error-body retention, forwarded to `validateHttpResponse`.                                  |
+| `allowTextFallback` | `boolean` | `false` | Allow reading a non-OK response that has no readable body. Forwarded to `validateHttpResponse`.       |
+
+`allowPartialData` exists because partial-data policy belongs to the application. The default treats any GraphQL error as a failure and discards partial data. With the option set, the parsed envelope keeps both `data` and the normalised `errors`.
+
+### `GraphQLResponse` and `GraphQLResponseError`
+
+`GraphQLResponse<T>` is the parsed envelope:
+
+| Property     | Type                                 |
+| ------------ | ------------------------------------ |
+| `data`       | `T` (optional)                       |
+| `errors`     | `GraphQLResponseError[]` (optional)  |
+| `extensions` | `Record<string, unknown>` (optional) |
+
+`GraphQLResponseError` contains a required `message`, plus optional `path` (`(string \| number)[]`) and `locations` (`GraphQLErrorLocation[]`, each with `line` and `column`). Numeric path segments and location values are preserved; string path segments and messages are sanitised.
+
+### `GraphQLProblemDetails`
+
+A `ProblemDetails` value with required `type`, `title`, `status`, `detail`, `timestamp`, and `graphqlErrors`. The `type` is `urn:forge-ahead:problem:graphql-errors` and the `title` is `GraphQL execution errors`. `status` is advisory: it records the upstream HTTP status, which is 200 for a GraphQL execution error. If the problem is serialised as an HTTP response, either send 200 or rewrite both the HTTP status and the `status` member together.
+
+Partial data and retry policy stay with the caller. The adapter surfaces the errors; it does not decide whether partial data is usable, and it does not retry.
 
 ## Shell helpers
 

@@ -109,6 +109,27 @@ The fallback status for body-reading failures is separate
 because an inability to read diagnostics is
 not necessarily the same failure as the upstream response itself.
 
+## Some failures are invisible to the transport status
+
+HTTP status alone does not describe every Forge failure.
+Jira and Confluence send rate-limit evidence in headers on a `429`,
+and GraphQL field errors can arrive with a successful `200` status
+and an `errors` array in the body.
+A transport-only check therefore misses two things the application needs
+to decide what to do next.
+
+The response contract makes headers optional,
+and `validateHttpResponse` preserves a `retryAfter` extension plus a
+`rateLimit` extension when the relevant headers are present.
+`adaptGraphQLResult` applies the same transport validation,
+then parses the envelope and maps GraphQL `errors` into a problem.
+Both helpers retain structured evidence;
+neither chooses a backoff schedule or decides whether partial data is usable.
+Those policies stay with the application,
+along with `asUser()` consent handling and mapping a delay to `InvocationError`.
+The [Forge error shapes research](../../specs/forge-error-shapes-research.md)
+records the upstream header and payload shapes behind these decisions.
+
 ## Registry snapshots protect shared behavior
 
 `StandardError` contains a registry of conventional HTTP error titles.

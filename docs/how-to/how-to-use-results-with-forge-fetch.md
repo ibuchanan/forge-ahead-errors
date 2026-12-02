@@ -107,6 +107,8 @@ export function getExchangeRate(): ResultAsync<ExchangeRate, ProblemDetails> {
 
 For an OAuth 2.0-protected third-party API, obtain the authenticated request through [Forge external authentication](https://developer.atlassian.com/platform/forge/runtime-reference/external-fetch-api/) before passing it to the same adapter. The `Result` contract remains unchanged.
 
+For a `429` response, `validateHttpResponse` also preserves the retry and rate-limit headers from Jira, Confluence, or Forge when the response exposes `headers`. For GraphQL responses whose `errors` array arrives with HTTP `200`, use `adaptGraphQLResult`. Both patterns are shown in [How to handle rate limits and GraphQL errors](how-to-handle-rate-limits-and-graphql-errors.md).
+
 ## Consume either request at a Forge boundary
 
 Return an explicit success-or-problem value from a [Forge resolver](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/) or another boundary function:

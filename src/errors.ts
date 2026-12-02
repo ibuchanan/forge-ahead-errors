@@ -33,9 +33,21 @@ export type {
   ProblemDefinition,
 } from "./domain-problem";
 export { createProblemCatalog, defineProblem } from "./domain-problem";
+// GraphQL-over-HTTP adaptation
+export type {
+  GraphQLAdaptationOptions,
+  GraphQLErrorLocation,
+  GraphQLProblemDetails,
+  GraphQLResponse,
+  GraphQLResponseError,
+} from "./graphql";
+export { adaptGraphQLResult } from "./graphql";
 // HTTP response validation
 export type {
+  HttpLikeHeaders,
   HttpLikeResponse,
+  HttpProblemDetails,
+  RateLimitInfo,
   ValidateHttpResponseOptions,
 } from "./http-response";
 export { validateHttpResponse } from "./http-response";

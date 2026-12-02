@@ -21,16 +21,62 @@ interface HttpLikeBodyReader {
 }
 
 /**
+ * Minimal, Fetch-compatible headers contract.
+ *
+ * The Web Fetch API `Headers` object satisfies this interface. `get` follows
+ * Fetch semantics, so header names are matched case-insensitively. A plain
+ * object with a `get` method is accepted too, which keeps the contract free of
+ * a DOM library dependency.
+ */
+export interface HttpLikeHeaders {
+  get(name: string): string | null | undefined;
+}
+
+/**
  * Minimal shape shared by the Web Fetch API `Response` and other
  * fetch-like response types (e.g. platform-specific `fetch` wrappers),
  * covering the methods needed to validate and read an HTTP response.
+ *
+ * `headers` is optional so existing minimal wrappers remain valid. Supply it
+ * when the caller needs rate-limit metadata preserved on a failure problem.
  */
 export interface HttpLikeResponse {
   ok: boolean;
   status: number;
   statusText: string;
+  headers?: HttpLikeHeaders | null;
   body?: { getReader(): HttpLikeBodyReader } | null;
   text(): Promise<string>;
+}
+
+/**
+ * Rate-limit metadata preserved from an upstream 429 response.
+ *
+ * Values are copied from the Jira, Confluence, and Forge header families
+ * (`RateLimit-Reason`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`,
+ * `X-RateLimit-Reset`, and `RateLimit-Policy`). `resetAfterSeconds` is computed
+ * from `now` at adaptation time; a numeric `X-RateLimit-Reset` is interpreted as
+ * seconds since the Unix epoch, matching Forge platform throttling.
+ */
+export interface RateLimitInfo {
+  reason?: string;
+  limit?: number;
+  remaining?: number;
+  resetAfterSeconds?: number;
+  policy?: string;
+}
+
+/**
+ * A problem emitted by `validateHttpResponse`.
+ *
+ * The optional members are RFC 9457 extensions. `retryAfter` is numeric seconds
+ * when the upstream header was a delay, or an ISO 8601 timestamp when it was a
+ * date. Consumers should still decide their own retry policy: a burst value is a
+ * minimum, not a complete backoff schedule.
+ */
+export interface HttpProblemDetails extends ProblemDetails {
+  retryAfter?: number | string;
+  rateLimit?: RateLimitInfo;
 }
 
 /**
@@ -153,6 +199,118 @@ function getMaxErrorBodyBytes(
   return maxBytes;
 }
 
+function readHeader(
+  response: HttpLikeResponse,
+  name: string,
+): string | undefined {
+  try {
+    const value = response.headers?.get(name)?.trim();
+    return value ? value : undefined;
+  } catch {
+    // A hostile header accessor must not replace the upstream failure.
+    return undefined;
+  }
+}
+
+function parseNonNegativeInteger(
+  value: string | undefined,
+): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value)) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function parseDateHeader(value: string): number | undefined {
+  // `Date.parse` is lenient: it treats values such as "1.5" as dates. Accept
+  // only ISO 8601 shapes and RFC 9110 HTTP-dates, which end in GMT.
+  const looksLikeDate =
+    /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(
+      value,
+    ) || /\bGMT\b/i.test(value);
+  if (!looksLikeDate) {
+    return undefined;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp) ? undefined : timestamp;
+}
+
+function parseRetryAfterHeader(value: string): number | string | undefined {
+  if (/^\d+$/.test(value)) {
+    return parseNonNegativeInteger(value);
+  }
+  const timestamp = parseDateHeader(value);
+  return timestamp === undefined
+    ? undefined
+    : new Date(timestamp).toISOString();
+}
+
+function parseResetAfterSeconds(
+  value: string,
+  nowMs: number,
+): number | undefined {
+  if (/^\d+$/.test(value)) {
+    // Forge platform throttling reports seconds since the Unix epoch.
+    const epochSeconds = Number(value);
+    if (!Number.isSafeInteger(epochSeconds)) {
+      return undefined;
+    }
+    return Math.max(0, Math.ceil(epochSeconds - nowMs / 1000));
+  }
+
+  const resetAt = parseDateHeader(value);
+  if (resetAt === undefined) {
+    return undefined;
+  }
+  return Math.max(0, Math.ceil((resetAt - nowMs) / 1000));
+}
+
+function extractRateLimitExtensions(
+  response: HttpLikeResponse,
+): Pick<HttpProblemDetails, "retryAfter" | "rateLimit"> {
+  const retryAfterHeader = readHeader(response, "Retry-After");
+  const resetHeader = readHeader(response, "X-RateLimit-Reset");
+  const resetAfterSeconds = resetHeader
+    ? parseResetAfterSeconds(resetHeader, Date.now())
+    : undefined;
+
+  const reason = readHeader(response, "RateLimit-Reason");
+  const limit = parseNonNegativeInteger(
+    readHeader(response, "X-RateLimit-Limit"),
+  );
+  const remaining = parseNonNegativeInteger(
+    readHeader(response, "X-RateLimit-Remaining"),
+  );
+  const policy =
+    readHeader(response, "RateLimit-Policy") ??
+    readHeader(response, "RateLimit");
+
+  const rateLimit: RateLimitInfo | undefined =
+    reason !== undefined ||
+    limit !== undefined ||
+    remaining !== undefined ||
+    resetAfterSeconds !== undefined ||
+    policy !== undefined
+      ? {
+          ...(reason !== undefined && { reason }),
+          ...(limit !== undefined && { limit }),
+          ...(remaining !== undefined && { remaining }),
+          ...(resetAfterSeconds !== undefined && { resetAfterSeconds }),
+          ...(policy !== undefined && { policy }),
+        }
+      : undefined;
+
+  const retryAfter = retryAfterHeader
+    ? parseRetryAfterHeader(retryAfterHeader)
+    : resetAfterSeconds;
+
+  return {
+    ...(retryAfter !== undefined && { retryAfter }),
+    ...(rateLimit !== undefined && { rateLimit }),
+  };
+}
+
 /**
  * Validate an HTTP response and convert a non-ok response into a
  * `ResultAsync` error, using `Result` instead of throwing.
@@ -180,7 +338,7 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
   context: string,
   status = 502,
   options: ValidateHttpResponseOptions = {},
-): ResultAsync<T, ProblemDetails> {
+): ResultAsync<T, HttpProblemDetails> {
   const maxErrorBodyBytes = getMaxErrorBodyBytes(options);
   if (maxErrorBodyBytes === undefined) {
     return errAsync(
@@ -201,19 +359,24 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
       maxErrorBodyBytes,
       options.allowTextFallback ?? false,
     ),
-    (e) => toProblemDetails(e, status),
+    (e) => ({
+      ...toProblemDetails(e, status),
+      ...extractRateLimitExtensions(response),
+    }),
   ).andThen((errorText) => {
     const title =
       sanitiseText(response.statusText) ||
       resolveStandardTitle(response.status);
     const outcome = `Failed to ${context}: ${response.status} ${title}`;
     const detail = sanitiseText(errorText);
-    return errAsync(
-      buildStandardProblem(
+    const problem: HttpProblemDetails = {
+      ...buildStandardProblem(
         response.status,
         title,
         detail ? `${outcome} - ${detail}` : outcome,
       ),
-    );
+      ...extractRateLimitExtensions(response),
+    };
+    return errAsync(problem);
   });
 }
