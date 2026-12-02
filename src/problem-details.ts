@@ -63,11 +63,32 @@ export interface ValidationProblemDetails extends ProblemDetails {
 }
 
 /**
+ * An HTTP status registry that resolves built-in titles and app-specific
+ * additions. Create an isolated instance with `createStandardErrorRegistry()`
+ * when statuses must not affect other callers in the same process.
+ */
+export interface StandardErrorRegistry {
+  /** An isolated snapshot of the registry, safe to mutate without changing it. */
+  readonly types: ReadonlyMap<number, StandardError>;
+  /** Add or replace a status in this registry. */
+  add(status: number, title: string): void;
+  /** Look up a registered status, defaulting to the 500 entry within this registry. */
+  getOrDefault(statusCode: number): StandardError;
+  /** Resolve the title for an explicit status without changing its code. */
+  titleFor(status: number): string;
+}
+
+/**
  * Standard HTTP error class that creates RFC 9457 compliant error responses
  * wrapped in neverthrow Results.
  *
  * This class maintains a registry of standard HTTP error types and provides
  * methods to create error Results with consistent ProblemDetails formatting.
+ *
+ * The built-in registry is initialised lazily on first use, so importing the
+ * package does not populate it. Prefer `createStandardErrorRegistry()` for
+ * app-specific statuses: the static `add()` method is an explicit opt-in with
+ * process-wide effects that persist across warm invocations.
  *
  * @example
  * ```typescript
@@ -92,16 +113,15 @@ export class StandardError {
    */
   readonly title: string;
 
-  static #types = new Map<number, StandardError>();
-
   /**
    * A read-only snapshot of registered error types mapped by status code.
    *
-   * Mutating this map cannot affect the shared registry; use `add()` to
-   * register or replace an error type intentionally.
+   * The built-in registry is initialised on first access. Mutating this map
+   * cannot affect the shared registry; use `add()` to register an app-specific
+   * status intentionally, or create an isolated registry.
    */
   static get types(): ReadonlyMap<number, StandardError> {
-    return new Map(StandardError.#types);
+    return getDefaultRegistry().types;
   }
 
   /**
@@ -117,19 +137,24 @@ export class StandardError {
   }
 
   /**
-   * Register a new error type in the static registry
+   * Register an app-specific error type in the shared registry.
+   *
+   * This is an explicit opt-in with process-wide effects: Forge reuses the
+   * Node.js module cache across warm invocations, so a registration persists
+   * beyond the invocation that made it. Built-in statuses cannot be replaced;
+   * create an isolated registry with `createStandardErrorRegistry()` instead.
    *
    * @param status - HTTP status code to register
    * @param title - Human-readable title for this error type
+   * @throws {RangeError} If `status` is a built-in registration
    *
    * @example
    * ```typescript
-   * StandardError.add(404, "Not Found");
-   * StandardError.add(500, "Internal Server Error");
+   * StandardError.add(599, "Upstream Connection Failed");
    * ```
    */
   static add(status: number, title: string) {
-    StandardError.#types.set(status, new StandardError(status, title));
+    getDefaultRegistry().add(status, title);
   }
 
   /**
@@ -141,6 +166,7 @@ export class StandardError {
    * or use `problemDetails`, both of which keep the supplied status.
    *
    * @param statusCode - HTTP status code to look up
+   * @param registry - Optional isolated registry to look up instead of the shared defaults
    * @returns StandardError instance for the given code or 500 default
    *
    * @example
@@ -150,14 +176,18 @@ export class StandardError {
    *
    * // Get unregistered error (returns 500)
    * const teapot = StandardError.getOrDefault(418); // Returns 500 error
+   *
+   * // Use an app-specific registry
+   * const registry = createStandardErrorRegistry();
+   * registry.add(599, "Upstream Connection Failed");
+   * const upstream = StandardError.getOrDefault(599, registry);
    * ```
    */
-  static getOrDefault(statusCode: number): StandardError {
-    return (
-      StandardError.#types.get(statusCode) ??
-      StandardError.#types.get(500) ??
-      new StandardError(500, "Internal Server Error")
-    );
+  static getOrDefault(
+    statusCode: number,
+    registry: StandardErrorRegistry = getDefaultRegistry(),
+  ): StandardError {
+    return registry.getOrDefault(statusCode);
   }
 
   /**
@@ -245,54 +275,130 @@ export class StandardError {
   }
 }
 
-// Pre-register every 4xx/5xx status code in the IANA HTTP Status Code
-// Registry (https://www.iana.org/assignments/http-status-codes/) so
-// downstream clients get a complete starting set rather than only the
-// handful this project happened to need first. Titles follow RFC 9110
-// where it renamed a reason phrase (e.g. 422 "Unprocessable Content",
-// 413 "Content Too Large"). 418 is intentionally omitted: RFC 9110
-// §15.5.19 reserves it as "(Unused)" and defines no semantics for it.
-StandardError.add(400, "Bad Request");
-StandardError.add(401, "Unauthorized");
-StandardError.add(402, "Payment Required");
-StandardError.add(403, "Forbidden");
-StandardError.add(404, "Not Found");
-StandardError.add(405, "Method Not Allowed");
-StandardError.add(406, "Not Acceptable");
-StandardError.add(407, "Proxy Authentication Required");
-StandardError.add(408, "Request Timeout");
-StandardError.add(409, "Conflict");
-StandardError.add(410, "Gone");
-StandardError.add(411, "Length Required");
-StandardError.add(412, "Precondition Failed");
-StandardError.add(413, "Content Too Large");
-StandardError.add(414, "URI Too Long");
-StandardError.add(415, "Unsupported Media Type");
-StandardError.add(416, "Range Not Satisfiable");
-StandardError.add(417, "Expectation Failed");
-StandardError.add(421, "Misdirected Request");
-StandardError.add(422, "Unprocessable Content");
-StandardError.add(423, "Locked");
-StandardError.add(424, "Failed Dependency");
-StandardError.add(425, "Too Early");
-StandardError.add(426, "Upgrade Required");
-StandardError.add(428, "Precondition Required");
-StandardError.add(429, "Too Many Requests");
-StandardError.add(431, "Request Header Fields Too Large");
-StandardError.add(451, "Unavailable For Legal Reasons");
-StandardError.add(500, "Internal Server Error");
-StandardError.add(501, "Not Implemented");
-StandardError.add(502, "Bad Gateway");
-StandardError.add(503, "Service Unavailable");
-StandardError.add(504, "Gateway Timeout");
-StandardError.add(505, "HTTP Version Not Supported");
-StandardError.add(506, "Variant Also Negotiates");
-StandardError.add(507, "Insufficient Storage");
-StandardError.add(508, "Loop Detected");
-StandardError.add(510, "Not Extended");
-StandardError.add(511, "Network Authentication Required");
-
 const GENERIC_PROBLEM_TITLE = "Unknown Error";
+
+type StatusRegistration = readonly [status: number, title: string];
+
+let builtInStatuses: readonly StatusRegistration[] | undefined;
+
+// Built-in data for every 4xx/5xx status code in the IANA HTTP Status Code
+// Registry (https://www.iana.org/assignments/http-status-codes/). Titles follow
+// RFC 9110 where it renamed a reason phrase (e.g. 422 "Unprocessable Content",
+// 413 "Content Too Large"). 418 is intentionally omitted: RFC 9110 §15.5.19
+// reserves it as "(Unused)" and defines no semantics for it. The data is built
+// lazily so importing the module performs no observable work.
+function getBuiltInStatuses(): readonly StatusRegistration[] {
+  builtInStatuses ??= Object.freeze([
+    [400, "Bad Request"],
+    [401, "Unauthorized"],
+    [402, "Payment Required"],
+    [403, "Forbidden"],
+    [404, "Not Found"],
+    [405, "Method Not Allowed"],
+    [406, "Not Acceptable"],
+    [407, "Proxy Authentication Required"],
+    [408, "Request Timeout"],
+    [409, "Conflict"],
+    [410, "Gone"],
+    [411, "Length Required"],
+    [412, "Precondition Failed"],
+    [413, "Content Too Large"],
+    [414, "URI Too Long"],
+    [415, "Unsupported Media Type"],
+    [416, "Range Not Satisfiable"],
+    [417, "Expectation Failed"],
+    [421, "Misdirected Request"],
+    [422, "Unprocessable Content"],
+    [423, "Locked"],
+    [424, "Failed Dependency"],
+    [425, "Too Early"],
+    [426, "Upgrade Required"],
+    [428, "Precondition Required"],
+    [429, "Too Many Requests"],
+    [431, "Request Header Fields Too Large"],
+    [451, "Unavailable For Legal Reasons"],
+    [500, "Internal Server Error"],
+    [501, "Not Implemented"],
+    [502, "Bad Gateway"],
+    [503, "Service Unavailable"],
+    [504, "Gateway Timeout"],
+    [505, "HTTP Version Not Supported"],
+    [506, "Variant Also Negotiates"],
+    [507, "Insufficient Storage"],
+    [508, "Loop Detected"],
+    [510, "Not Extended"],
+    [511, "Network Authentication Required"],
+  ] as const satisfies readonly StatusRegistration[]);
+  return builtInStatuses;
+}
+
+class MutableStandardErrorRegistry implements StandardErrorRegistry {
+  readonly #types: Map<number, StandardError>;
+  readonly #lockedStatuses: ReadonlySet<number>;
+
+  constructor(lockedStatuses: ReadonlySet<number> = new Set()) {
+    this.#types = new Map();
+    for (const [status, title] of getBuiltInStatuses()) {
+      this.#types.set(status, new StandardError(status, title));
+    }
+    this.#lockedStatuses = lockedStatuses;
+  }
+
+  get types(): ReadonlyMap<number, StandardError> {
+    return new Map(this.#types);
+  }
+
+  add(status: number, title: string): void {
+    if (this.#lockedStatuses.has(status)) {
+      throw new RangeError(
+        `HTTP status ${status} is a built-in registration and cannot be replaced. ` +
+          "Create an isolated registry with createStandardErrorRegistry() instead.",
+      );
+    }
+    this.#types.set(status, new StandardError(status, title));
+  }
+
+  getOrDefault(statusCode: number): StandardError {
+    return (
+      this.#types.get(statusCode) ??
+      this.#types.get(500) ??
+      new StandardError(500, "Internal Server Error")
+    );
+  }
+
+  titleFor(status: number): string {
+    return this.#types.get(status)?.title ?? GENERIC_PROBLEM_TITLE;
+  }
+}
+
+/**
+ * Create an isolated HTTP status registry.
+ *
+ * The registry starts with the package's built-in IANA statuses, and `add()`
+ * changes only this instance. Use it for app-specific statuses so one request
+ * or tenant cannot affect the shared defaults or a later warm invocation.
+ *
+ * @returns A new independent status registry
+ *
+ * @example
+ * ```typescript
+ * const registry = createStandardErrorRegistry();
+ * registry.add(599, "Upstream Connection Failed");
+ * return registry.getOrDefault(599).error("upstream refused the connection");
+ * ```
+ */
+export function createStandardErrorRegistry(): StandardErrorRegistry {
+  return new MutableStandardErrorRegistry();
+}
+
+let defaultRegistry: StandardErrorRegistry | undefined;
+
+function getDefaultRegistry(): StandardErrorRegistry {
+  defaultRegistry ??= new MutableStandardErrorRegistry(
+    new Set(getBuiltInStatuses().map(([status]) => status)),
+  );
+  return defaultRegistry;
+}
 
 /**
  * Resolve the title for an explicitly supplied status without changing it.
@@ -303,8 +409,11 @@ const GENERIC_PROBLEM_TITLE = "Unknown Error";
  *
  * @internal
  */
-export function resolveStandardTitle(status: number): string {
-  return StandardError.types.get(status)?.title ?? GENERIC_PROBLEM_TITLE;
+export function resolveStandardTitle(
+  status: number,
+  registry: StandardErrorRegistry = getDefaultRegistry(),
+): string {
+  return registry.titleFor(status);
 }
 
 /**

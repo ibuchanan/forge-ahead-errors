@@ -9,8 +9,9 @@
  */
 
 import * as fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  createStandardErrorRegistry,
   isProblemDetails,
   isProblemDetailsWithCode,
   type ProblemDetails,
@@ -147,46 +148,33 @@ describe("StandardError", () => {
   });
 
   describe("static add() method", () => {
-    it("should add error type to static types map", () => {
-      const initialSize = StandardError.types.size;
-      StandardError.add(9999, "Test Error");
+    it.each([404, 500])(
+      "rejects replacing the built-in status %i",
+      (status) => {
+        const original = StandardError.getOrDefault(status);
 
-      const retrieved = StandardError.types.get(9999);
-      expect(retrieved).toBeDefined();
-      expect(retrieved?.status).toBe(9999);
-      expect(retrieved?.title).toBe("Test Error");
-      expect(StandardError.types.size).toBe(initialSize + 1);
-    });
+        expect(() => StandardError.add(status, "Poisoned")).toThrow(
+          /built-in/i,
+        );
+        expect(StandardError.getOrDefault(status)).toBe(original);
+        expect(StandardError.getOrDefault(status).title).toBe(original.title);
+      },
+    );
 
-    it("should add multiple error types", () => {
-      const initialSize = StandardError.types.size;
-      StandardError.add(9001, "Test 1");
-      StandardError.add(9002, "Test 2");
-      StandardError.add(9003, "Test 3");
+    it("registers an app-specific status for the process when called explicitly", async () => {
+      // A fresh module graph keeps the explicit opt-in from leaking into the
+      // shared registry used by the rest of this suite.
+      vi.resetModules();
+      const { StandardError: FreshStandardError } = await import(
+        "../src/problem-details"
+      );
 
-      expect(StandardError.types.get(9001)?.title).toBe("Test 1");
-      expect(StandardError.types.get(9002)?.title).toBe("Test 2");
-      expect(StandardError.types.get(9003)?.title).toBe("Test 3");
-      expect(StandardError.types.size).toBe(initialSize + 3);
-    });
+      FreshStandardError.add(599, "Upstream Failure");
 
-    it("should overwrite existing error type with same status", () => {
-      const testStatus = 9999;
-      StandardError.add(testStatus, "Original");
-      const sizeAfterFirst = StandardError.types.size;
-      StandardError.add(testStatus, "Updated");
-
-      const retrieved = StandardError.types.get(testStatus);
-      expect(retrieved?.title).toBe("Updated");
-      // Size should not change since we're replacing, not adding
-      expect(StandardError.types.size).toBe(sizeAfterFirst);
-    });
-
-    it("should create StandardError instances in the map", () => {
-      StandardError.add(500, "Internal Server Error");
-
-      const retrieved = StandardError.types.get(500);
-      expect(retrieved).toBeInstanceOf(StandardError);
+      expect(FreshStandardError.getOrDefault(599).status).toBe(599);
+      expect(FreshStandardError.getOrDefault(599).title).toBe(
+        "Upstream Failure",
+      );
     });
 
     it("should isolate the registry from mutations to a types snapshot", () => {
@@ -201,6 +189,7 @@ describe("StandardError", () => {
         snapshot.set(404, new StandardError(503, "Poisoned registry"));
 
         expect(StandardError.getOrDefault(404).status).toBe(404);
+        expect(StandardError.getOrDefault(404).title).toBe("Not Found");
         expect(StandardError.getOrDefault(500).status).toBe(500);
       } finally {
         if (original404) {
@@ -210,6 +199,76 @@ describe("StandardError", () => {
           snapshot.set(500, original500);
         }
       }
+    });
+  });
+
+  describe("createStandardErrorRegistry", () => {
+    it("starts from the built-in IANA registrations", () => {
+      const registry = createStandardErrorRegistry();
+
+      expect(registry.getOrDefault(404).title).toBe("Not Found");
+      expect(registry.getOrDefault(418).status).toBe(500);
+      expect(registry.types.has(418)).toBe(false);
+    });
+
+    it("registers app-specific statuses without changing the shared defaults", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(599, "Upstream Failure");
+
+      expect(registry.getOrDefault(599).status).toBe(599);
+      expect(registry.getOrDefault(599).title).toBe("Upstream Failure");
+      expect(StandardError.getOrDefault(599).status).toBe(500);
+      expect(StandardError.types.has(599)).toBe(false);
+    });
+
+    it("returns a fresh registry on every call", () => {
+      const first = createStandardErrorRegistry();
+      const second = createStandardErrorRegistry();
+      first.add(598, "Network Read Timeout");
+
+      expect(first.types.has(598)).toBe(true);
+      expect(second.types.has(598)).toBe(false);
+      expect(StandardError.types.has(598)).toBe(false);
+    });
+
+    it("can replace a built-in title only inside the isolated registry", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(404, "Missing");
+
+      expect(registry.getOrDefault(404).title).toBe("Missing");
+      expect(StandardError.getOrDefault(404).title).toBe("Not Found");
+    });
+
+    it("injects an isolated registry into a shared lookup", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(599, "Upstream Failure");
+
+      expect(StandardError.getOrDefault(599, registry).title).toBe(
+        "Upstream Failure",
+      );
+      expect(StandardError.getOrDefault(599).title).toBe(
+        "Internal Server Error",
+      );
+    });
+
+    it("should create StandardError instances in the map", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(9999, "Test Error");
+
+      const retrieved = registry.types.get(9999);
+      expect(retrieved).toBeInstanceOf(StandardError);
+      expect(retrieved?.status).toBe(9999);
+      expect(retrieved?.title).toBe("Test Error");
+    });
+
+    it("should overwrite an app-specific error type with the same status", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(9999, "Original");
+      const sizeAfterFirst = registry.types.size;
+      registry.add(9999, "Updated");
+
+      expect(registry.getOrDefault(9999).title).toBe("Updated");
+      expect(registry.types.size).toBe(sizeAfterFirst);
     });
   });
 
@@ -285,17 +344,19 @@ describe("StandardError", () => {
       expect(problemDetails.detail).toBe("Teapot error");
     });
 
-    it("should handle custom registered error types", () => {
-      StandardError.add(8888, "Custom Error");
-      const error = StandardError.getOrDefault(8888);
+    it("should handle custom registered error types through an isolated registry", () => {
+      const registry = createStandardErrorRegistry();
+      registry.add(8888, "Custom Error");
+      const error = StandardError.getOrDefault(8888, registry);
 
       expect(error.status).toBe(8888);
       expect(error.title).toBe("Custom Error");
     });
 
     it("should still default to 500 for unregistered codes even after adding custom ones", () => {
-      StandardError.add(7777, "Another Custom");
-      const error = StandardError.getOrDefault(6666);
+      const registry = createStandardErrorRegistry();
+      registry.add(7777, "Another Custom");
+      const error = StandardError.getOrDefault(6666, registry);
 
       expect(error.status).toBe(500);
       expect(error.title).toBe("Internal Server Error");

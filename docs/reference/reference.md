@@ -63,12 +63,53 @@ A `ProblemDetails` value with a required `errors: ValidationError[]` member.
 | `title`        | `string`                                                                    | Human-readable title associated with the instance.                                                                                                        |
 | `type`         | `string` getter                                                             | `https://httpstatuses.io/{status}`.                                                                                                                       |
 | `error`        | `(message, timestamp?, instance?) => Result<never, StandardProblemDetails>` | Produces an error result. When `timestamp` is omitted, it generates a canonical UTC ISO-8601 timestamp; a supplied timestamp is passed through unchanged. |
-| `add`          | `(status, title) => void`                                                   | Registers or replaces a status/title pair.                                                                                                                |
-| `getOrDefault` | `(statusCode) => StandardError`                                             | Registry lookup: returns a registered entry or the 500 entry. It does not construct an error with an unregistered status.                                 |
-| `types`        | `ReadonlyMap<number, StandardError>` getter                                 | Returns an isolated snapshot of the registry.                                                                                                             |
+| `add`          | `(status, title) => void`                                                   | Registers an app-specific status on the shared registry. Process-wide and persistent across warm invocations. Throws for a built-in status.               |
+| `getOrDefault` | `(statusCode, registry?) => StandardError`                                  | Registry lookup: returns a registered entry or the 500 entry. Pass an isolated registry to keep app-specific statuses out of the shared defaults.         |
+| `types`        | `ReadonlyMap<number, StandardError>` getter                                 | Returns an isolated snapshot of the registry. The built-in registry is initialised on first access.                                                       |
 | `toExitCode`   | `(statusCode) => number`                                                    | Returns `1` for every input.                                                                                                                              |
 
 The registry contains the package's supported IANA 4xx and 5xx statuses. Status 418 is not pre-registered. `getOrDefault(418)` returns the 500 entry, while a directly constructed `new StandardError(418, "I'm a teapot")` retains 418.
+
+Importing the package does not populate the registry. Built-in definitions are static data, and the default registry is created lazily on first lookup. This keeps unused registry code out of consumer bundles and avoids import-time mutation; see the [lazy registration guidance](../../specs/lazy-registration-guidance.md) for the reasoning and its limits.
+
+### `StandardErrorRegistry`
+
+An isolated HTTP status registry returned by `createStandardErrorRegistry()`.
+
+| Member         | Signature                                   | Behavior                                                                                     |
+| -------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `types`        | `ReadonlyMap<number, StandardError>` getter | Returns an isolated snapshot of this registry. Mutating it does not change the registry.     |
+| `add`          | `(status, title) => void`                   | Adds or replaces a status in this registry only. Built-in overrides are safe here.           |
+| `getOrDefault` | `(statusCode) => StandardError`             | Returns a registered entry or this registry's 500 entry. It does not construct error values. |
+| `titleFor`     | `(status) => string`                        | Returns the registered title, or `Unknown Error` for an unregistered status.                 |
+
+### `createStandardErrorRegistry`
+
+```ts
+function createStandardErrorRegistry(): StandardErrorRegistry;
+```
+
+Creates a new registry containing the package's built-in statuses. Use it for app-specific statuses instead of mutating the shared registry:
+
+```ts
+import {
+  createStandardErrorRegistry,
+  StandardError,
+} from "@forge-ahead/errors";
+
+const registry = createStandardErrorRegistry();
+registry.add(599, "Upstream Connection Failed");
+
+// Use the isolated lookup directly.
+const upstream = registry.getOrDefault(599).error("upstream refused");
+
+// Or inject it into the shared lookup.
+const sameUpstream = StandardError.getOrDefault(599, registry).error(
+  "upstream refused",
+);
+```
+
+`StandardError.add()` is still available as an explicit process-wide opt-in. On Forge, Node.js module state survives warm invocations, so a status registered that way can outlive the request that added it and affect later tenants. Prefer an isolated registry. Built-in statuses cannot be replaced through the shared `add()` or through a mutated `types` snapshot.
 
 One status policy applies to every constructor and converter: an explicitly supplied status is preserved in the emitted problem, even when the package does not register it. Only `getOrDefault` substitutes 500, and it is documented as a lookup rather than a constructor. Registered statuses use their canonical title; unregistered statuses use the generic title `Unknown Error`.
 

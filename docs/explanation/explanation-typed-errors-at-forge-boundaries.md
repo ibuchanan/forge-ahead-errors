@@ -112,11 +112,42 @@ not necessarily the same failure as the upstream response itself.
 ## Registry snapshots protect shared behavior
 
 `StandardError` contains a registry of conventional HTTP error titles.
+The built-in titles are static data and the runtime registry is created lazily
+on first lookup, so importing the package performs no registration work.
 The `types` getter returns a snapshot rather than the mutable internal map.
 This keeps inspection convenient
 while preventing accidental mutations from changing
 how unrelated calls construct errors.
-Explicit `add()` calls remain the mechanism for intended registration changes.
+
+A process-global registry is a poor home for application-specific statuses.
+Forge runs on a managed Node.js runtime that reuses the module cache across warm
+invocations, and separate tenants can be served by the same warm process.
+A registration made while handling one request therefore outlives that request
+and can change how an unrelated tenant's errors are titled.
+Calling `StandardError.add()` is an explicit opt-in with those process-wide
+effects, and it refuses to replace a built-in status.
+
+The recommended pattern is to keep app-specific statuses in an isolated
+registry and scope it to the code that needs it:
+
+```ts
+import {
+  createStandardErrorRegistry,
+  type StandardErrorRegistry,
+} from "@forge-ahead/errors";
+
+const registry: StandardErrorRegistry = createStandardErrorRegistry();
+registry.add(599, "Upstream Connection Failed");
+
+// Use the registry directly, or inject it into the shared lookup.
+return registry
+  .getOrDefault(599)
+  .error("The upstream service refused the connection");
+```
+
+For the full tree-shaking and lazy-registration rationale, including what is and
+is not known about Forge cold starts, see the
+[lazy registration guidance](../../specs/lazy-registration-guidance.md).
 
 The same separation appears throughout the package:
 normalize unknown failures at the edge,

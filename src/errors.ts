@@ -36,11 +36,13 @@ export { validateHttpResponse } from "./http-response";
 // Problem Details types and utilities
 export type {
   ProblemDetails,
+  StandardErrorRegistry,
   StandardProblemDetails,
   ValidationError,
   ValidationProblemDetails,
 } from "./problem-details";
 export {
+  createStandardErrorRegistry,
   isProblemDetails,
   isProblemDetailsWithCode,
   problemDetails,
