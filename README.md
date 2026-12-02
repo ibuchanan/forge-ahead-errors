@@ -6,7 +6,7 @@
 
 Typed TypeScript error helpers for Forge Ahead packages. Combine [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html) with [`neverthrow`](https://github.com/supermacro/neverthrow) `Result` values to return structured failures explicitly instead of relying on exceptions.
 
-Use this library for expected domain failures or HTTP boundary errors in Forge functions, CLIs, and other Node.js consumers. It is not an exception-handling framework or a Forge app. It targets Node.js 22 or newer and ships ESM and CommonJS entrypoints. **This package is private:** it is not available from the public npm registry.
+Use this library for expected domain failures or HTTP boundary errors in Forge functions, CLIs, and other Node.js consumers. It is not an exception-handling framework or a Forge app. It targets Node.js 22 or newer. The root entry ships ESM and CommonJS; the `@forge-ahead/errors/testing` subpath is ESM-only. **This package is private:** it is not available from the public npm registry.
 
 ## Get started
 
@@ -52,6 +52,8 @@ requireManifestPath(undefined).match(
 - **Solve a task:** [return Problem Details from a web trigger](docs/how-to/how-to-return-problem-details-from-a-web-trigger.md), [define domain problems and codes](docs/how-to/how-to-define-domain-problems.md), or [use Results with Forge fetches](docs/how-to/how-to-use-results-with-forge-fetch.md).
 - **Look up the API:** [API reference](docs/reference/reference.md), including `validateHttpResponse`, `StandardError`, Problem Details types, and the `@forge-ahead/errors/testing` helpers.
 - **Understand the design:** [typed errors at Forge boundaries](docs/explanation/explanation-typed-errors-at-forge-boundaries.md).
+
+Import the root entry in application code, including Forge functions and frontend bundles. The `@forge-ahead/errors/testing` helpers depend on Vitest and Node built-ins (`node:util`), so use them only in Node-based tests: import them with ESM, and never bundle them into Forge function code or Custom UI / UI Kit frontend bundles.
 
 ## Develop and contribute
 

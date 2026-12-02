@@ -100,8 +100,8 @@ before the cast is evaluated on a mismatch.
 ## Acceptance criteria
 
 - [ ] A new `src/testing.ts` file is added to `@forge-ahead/errors`.
-- [ ] `package.json` exports the subpath `@forge-ahead/errors/testing` for both
-      `import` and `require` consumers.
+- [ ] `package.json` exports the subpath `@forge-ahead/errors/testing` for ESM
+      `import` consumers only; there is deliberately no `require` condition.
 - [ ] `expectOk` and `expectErr` are exported and typed correctly.
 - [ ] Unit tests cover:
       - successful `expectOk` returns the value;
@@ -139,6 +139,16 @@ describe("applyPublicationCommand", () => {
 - Do not add async variants. Callers can `await` the `Promise<Result<T, E>>`
   first and then call `expectOk(expectErr(result))`.
 - Do not attempt to support non-Vitest runners in this increment.
+- Do not support CommonJS `require` of this subpath. It is ESM-only.
+
+## Runtime boundary
+
+The helpers depend on Vitest and Node built-ins (`node:util`). They belong in
+backend test code only: import `@forge-ahead/errors/testing` from ESM test
+files, and never bundle it into Forge function code or Custom UI / UI Kit
+frontend bundles, where neither Vitest nor Node built-ins are available.
+Application code should import the root entry point, which supports both ESM
+and CommonJS.
 
 ## Dependencies
 

@@ -1,11 +1,10 @@
-import { err, ok } from "@forge-ahead/errors";
-import { expectErr, expectOk } from "@forge-ahead/errors/testing";
+import { err, ok, type Result } from "@forge-ahead/errors";
 
-export const value: { id: number } = expectOk(ok({ id: 42 }));
-export const error: { code: "FAIL" } = expectErr(
-  err({ code: "FAIL" as const }),
-);
-// @ts-expect-error The unwrapped value must retain its inferred type.
-export const wrongValue: string = expectOk(ok(42));
-// @ts-expect-error The unwrapped error must retain its inferred type.
-export const wrongError: number = expectErr(err("failure"));
+export const value: Result<{ id: number }, never> = ok({ id: 42 });
+export const error: Result<never, { code: "FAIL" }> = err({
+  code: "FAIL" as const,
+});
+// @ts-expect-error The Ok value must retain its inferred type.
+export const wrongValue: Result<string, never> = ok(42);
+// @ts-expect-error The Err value must retain its inferred type.
+export const wrongError: Result<never, number> = err("failure");
