@@ -8,11 +8,38 @@
  */
 
 import * as fc from "fast-check";
+import { Err } from "neverthrow";
 import { describe, expect, it, vi } from "vitest";
 import { validateHttpResponse } from "../src/errors";
 import { expectErr, expectOk } from "../src/testing";
 
 describe("validateHttpResponse", () => {
+  it("builds its failure problem without the neverthrow internal unwrap helper", async () => {
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "Not Found",
+      text: vi.fn().mockResolvedValue("workspace missing"),
+    };
+    const original = Err.prototype._unsafeUnwrapErr;
+    Err.prototype._unsafeUnwrapErr = () => {
+      throw new Error("_unsafeUnwrapErr is not a supported neverthrow API");
+    };
+
+    try {
+      const pd = expectErr(
+        await validateHttpResponse(response, "fetch schema", 502, {
+          allowTextFallback: true,
+        }),
+      );
+      expect(pd.status).toBe(404);
+      expect(pd.title).toBe("Not Found");
+      expect(pd.detail).toContain("workspace missing");
+    } finally {
+      Err.prototype._unsafeUnwrapErr = original;
+    }
+  });
+
   it("should resolve to ok(response) without calling text() when response.ok is true", async () => {
     const text = vi.fn().mockResolvedValue("should not be read");
     const response = {

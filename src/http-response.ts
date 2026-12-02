@@ -8,8 +8,8 @@
 import { errAsync, fromPromise, okAsync, type ResultAsync } from "neverthrow";
 import type { ProblemDetails } from "./problem-details";
 import {
+  buildStandardProblem,
   resolveStandardTitle,
-  StandardError,
   toProblemDetails,
 } from "./problem-details";
 
@@ -203,9 +203,11 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
     const title = response.statusText || resolveStandardTitle(response.status);
     const outcome = `Failed to ${context}: ${response.status} ${title}`;
     return errAsync(
-      new StandardError(response.status, title)
-        .error(errorText ? `${outcome} - ${errorText}` : outcome)
-        ._unsafeUnwrapErr(),
+      buildStandardProblem(
+        response.status,
+        title,
+        errorText ? `${outcome} - ${errorText}` : outcome,
+      ),
     );
   });
 }

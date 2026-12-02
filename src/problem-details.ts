@@ -255,7 +255,7 @@ export class StandardError {
    * ```
    */
   public get type() {
-    return `https://httpstatuses.io/${this.status}`;
+    return standardProblemType(this.status);
   }
 
   /**
@@ -289,20 +289,41 @@ export class StandardError {
     message: string,
     options: DiagnosticOptions = {},
   ): Result<never, StandardProblemDetails> {
-    const { timestamp, instance } = options ?? {};
-    const problemDetails: StandardProblemDetails = {
-      type: this.type,
-      title: this.title,
-      status: this.status,
-      detail: message,
-      instance: instance,
-      timestamp: timestamp ?? new Date().toISOString(),
-    };
-    return err(problemDetails);
+    return err(buildStandardProblem(this.status, this.title, message, options));
   }
 }
 
 const GENERIC_PROBLEM_TITLE = "Unknown Error";
+
+function standardProblemType(status: number): string {
+  return `https://httpstatuses.io/${status}`;
+}
+
+/**
+ * Build a package-generated problem directly, without a `Result`.
+ *
+ * This is the single construction path behind `StandardError.error`,
+ * `problemDetails`, and `validateHttpResponse`, so their diagnostics stay
+ * identical and construction never depends on a third-party internal API.
+ *
+ * @internal
+ */
+export function buildStandardProblem(
+  status: number,
+  title: string,
+  message: string,
+  options: DiagnosticOptions = {},
+): StandardProblemDetails {
+  const { timestamp, instance } = options ?? {};
+  return {
+    type: standardProblemType(status),
+    title,
+    status,
+    detail: message,
+    instance: instance,
+    timestamp: timestamp ?? new Date().toISOString(),
+  };
+}
 
 type StatusRegistration = readonly [status: number, title: string];
 
@@ -674,9 +695,12 @@ export function problemDetails(
   message: string,
   options: DiagnosticOptions = {},
 ): StandardProblemDetails {
-  return new StandardError(status, resolveStandardTitle(status))
-    .error(message, options)
-    ._unsafeUnwrapErr();
+  return buildStandardProblem(
+    status,
+    resolveStandardTitle(status),
+    message,
+    options,
+  );
 }
 
 /**

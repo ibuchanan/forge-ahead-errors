@@ -9,6 +9,7 @@
  */
 
 import * as fc from "fast-check";
+import { Err } from "neverthrow";
 import { describe, expect, it, vi } from "vitest";
 import {
   createStandardErrorRegistry,
@@ -1018,6 +1019,17 @@ describe("problemDetails", () => {
     expect(parsed).toBeLessThanOrEqual(after);
   });
 
+  it("should produce the same document as the Result-returning factory", () => {
+    const options = {
+      timestamp: "2024-02-14T12:00:00.000Z",
+      instance: "https://api.example.com/resource",
+    };
+
+    expect(problemDetails(503, "Unavailable", options)).toEqual(
+      expectErr(StandardError.getOrDefault(503).error("Unavailable", options)),
+    );
+  });
+
   it("should produce a current ISO 8601 timestamp when timestamp is omitted", () => {
     const before = Date.now();
     const pd = problemDetails(500, "Server error");
@@ -1027,6 +1039,28 @@ describe("problemDetails", () => {
     const parsed = new Date(pd.timestamp).getTime();
     expect(parsed).toBeGreaterThanOrEqual(before);
     expect(parsed).toBeLessThanOrEqual(after);
+  });
+});
+
+describe("problem construction without neverthrow internals", () => {
+  it("builds a problem when the internal unwrap helper is unavailable", () => {
+    const original = Err.prototype._unsafeUnwrapErr;
+    Err.prototype._unsafeUnwrapErr = () => {
+      throw new Error("_unsafeUnwrapErr is not a supported neverthrow API");
+    };
+
+    try {
+      const built = problemDetails(404, "Resource not found");
+      expect(built.status).toBe(404);
+      expect(built.title).toBe("Not Found");
+      expect(built.detail).toBe("Resource not found");
+
+      const wrapped = expectErr(StandardError.getOrDefault(500).error("boom"));
+      expect(wrapped.status).toBe(500);
+      expect(wrapped.detail).toBe("boom");
+    } finally {
+      Err.prototype._unsafeUnwrapErr = original;
+    }
   });
 });
 

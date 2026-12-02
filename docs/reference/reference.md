@@ -15,6 +15,8 @@ The package re-exports these `neverthrow` symbols:
 | `fromPromise`, `fromSafePromise`      | Convert promises to result values.                        |
 | `safeTry`                             | Compose result-returning generators.                      |
 
+`Result` and `ResultAsync` are re-exported types as well as values: they are part of this package's public surface, so consumer code may name them in its own signatures. Removing or replacing a re-export is a breaking change. Problem construction is implemented directly rather than by calling an underscore-prefixed `neverthrow` method, so a minor library upgrade cannot break it.
+
 ## Core Problem Details types and utilities
 
 ### `ProblemDetails`
