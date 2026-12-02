@@ -63,6 +63,39 @@ describe("validateHttpResponse", () => {
     expect(pd.detail).toContain("short and stout");
   });
 
+  it("should fall back to the registered title when statusText is empty", async () => {
+    const response = {
+      ok: false,
+      status: 404,
+      statusText: "",
+      text: vi.fn().mockResolvedValue("workspace missing"),
+    };
+
+    const result = await validateHttpResponse(response, "fetch schema");
+
+    const pd = expectErr(result);
+    expect(pd.status).toBe(404);
+    expect(pd.title).toBe("Not Found");
+    expect(pd.detail).toContain("404 Not Found");
+  });
+
+  it("should use the generic title for an unregistered status with empty statusText", async () => {
+    const response = {
+      ok: false,
+      status: 599,
+      statusText: "",
+      text: vi.fn().mockResolvedValue("upstream failure"),
+    };
+
+    const result = await validateHttpResponse(response, "fetch schema");
+
+    const pd = expectErr(result);
+    expect(pd.status).toBe(599);
+    expect(pd.title).toBe("Unknown Error");
+    expect(pd.type).toBe("https://httpstatuses.io/599");
+    expect(pd.detail).toContain("599 Unknown Error");
+  });
+
   it("should truncate error detail from text-only responses", async () => {
     const response = {
       ok: false,

@@ -848,9 +848,20 @@ describe("toProblemDetails", () => {
     expect(pd.status).toBe(500);
   });
 
-  it("should fall back to 500 for unregistered status codes", () => {
-    const pd = toProblemDetails(new Error("oops"), 418);
-    expect(pd.status).toBe(500); // 418 is not registered, so defaults to 500
+  it.each([418, 599])(
+    "should preserve the supplied unregistered status %i",
+    (status) => {
+      const pd = toProblemDetails(new Error("oops"), status);
+      expect(pd.status).toBe(status);
+      expect(pd.title).toBe("Unknown Error");
+      expect(pd.type).toBe(`https://httpstatuses.io/${status}`);
+    },
+  );
+
+  it("should use the registered title for a supplied registered status", () => {
+    const pd = toProblemDetails(new Error("oops"), 503);
+    expect(pd.status).toBe(503);
+    expect(pd.title).toBe("Service Unavailable");
   });
 
   it("should produce an object that satisfies isProblemDetails", () => {
@@ -886,11 +897,21 @@ describe("problemDetails", () => {
     );
   });
 
-  it("should fall back to the 500 default for an unregistered status code", () => {
-    const pd = problemDetails(418, "Teapot error");
-    expect(pd.status).toBe(500);
-    expect(pd.title).toBe("Internal Server Error");
-    expect(pd.detail).toBe("Teapot error");
+  it.each([418, 599])(
+    "should preserve the explicit unregistered status %i",
+    (status) => {
+      const pd = problemDetails(status, "Upstream error");
+      expect(pd.status).toBe(status);
+      expect(pd.title).toBe("Unknown Error");
+      expect(pd.type).toBe(`https://httpstatuses.io/${status}`);
+      expect(pd.detail).toBe("Upstream error");
+    },
+  );
+
+  it("should use the registered title for an explicit registered status", () => {
+    const pd = problemDetails(503, "Unavailable");
+    expect(pd.status).toBe(503);
+    expect(pd.title).toBe("Service Unavailable");
   });
 
   it("should pass through optional timestamp and instance unchanged", () => {
@@ -934,6 +955,14 @@ describe("problemResult", () => {
     );
     expect(problemDetails.status).toBe(503);
     expect(problemDetails.detail).toBe("not available");
+  });
+
+  it("should preserve an unregistered supplied status", () => {
+    const problemDetails = expectErr(
+      problemResult(new Error("upstream failed"), 599),
+    );
+    expect(problemDetails.status).toBe(599);
+    expect(problemDetails.title).toBe("Unknown Error");
   });
 
   it("should pass through an existing ProblemDetails", () => {

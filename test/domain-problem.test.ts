@@ -106,8 +106,9 @@ describe("defineProblem", () => {
       status: 404,
     });
     expect(problemDetails(418, "Teapot")).toMatchObject({
-      type: "https://httpstatuses.io/500",
-      status: 500,
+      type: "https://httpstatuses.io/418",
+      title: "Unknown Error",
+      status: 418,
     });
   });
 });

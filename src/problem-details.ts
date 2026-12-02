@@ -133,10 +133,12 @@ export class StandardError {
   }
 
   /**
-   * Get a registered error type by status code, or default to 500 if not found
+   * Look up a registered error type by status code, defaulting to 500 if absent
    *
-   * This method is safe to call with any status code. If the code is not
-   * registered, it returns a 500 Internal Server Error instance.
+   * This is a registry lookup, not a constructor: an unregistered code yields
+   * the 500 entry rather than a StandardError carrying that code. To preserve
+   * an explicit status, construct `new StandardError(status, title)` directly
+   * or use `problemDetails`, both of which keep the supplied status.
    *
    * @param statusCode - HTTP status code to look up
    * @returns StandardError instance for the given code or 500 default
@@ -290,6 +292,21 @@ StandardError.add(508, "Loop Detected");
 StandardError.add(510, "Not Extended");
 StandardError.add(511, "Network Authentication Required");
 
+const GENERIC_PROBLEM_TITLE = "Unknown Error";
+
+/**
+ * Resolve the title for an explicitly supplied status without changing it.
+ *
+ * Registered statuses keep their canonical title; unregistered statuses get a
+ * generic title rather than the 500 entry. This is the constructor-side policy,
+ * distinct from `StandardError.getOrDefault`, which remains a registry lookup.
+ *
+ * @internal
+ */
+export function resolveStandardTitle(status: number): string {
+  return StandardError.types.get(status)?.title ?? GENERIC_PROBLEM_TITLE;
+}
+
 /**
  * Type guard that checks whether an unknown value conforms to the ProblemDetails shape.
  *
@@ -436,7 +453,7 @@ export function toErrorMessage(error: unknown): string {
  * given status code and the message extracted by toErrorMessage.
  *
  * @param error - Any unknown value (typically from a catch block)
- * @param status - HTTP status code to use when creating a new ProblemDetails (default: 500)
+ * @param status - HTTP status code to use when creating a new ProblemDetails (default: 500). The supplied status is preserved even when it is not registered.
  * @returns A ProblemDetails object
  *
  * @example
@@ -459,11 +476,7 @@ export function toProblemDetails(
   const message = context
     ? `${context}: ${toErrorMessage(error)}`
     : toErrorMessage(error);
-  const result = StandardError.getOrDefault(status).error(message);
-  if (result.isErr()) {
-    return result.error;
-  }
-  throw new Error("Expected StandardError.error to return an error Result.");
+  return problemDetails(status, message);
 }
 
 /**
@@ -496,13 +509,14 @@ export function problemResult<T = never>(
 /**
  * Build a `ProblemDetails` object directly, without going through a `Result`.
  *
- * `StandardError.getOrDefault(status).error(...)` always returns `Err` (its
- * `Ok` type is `never`), so unwrapping it here is safe. This is the
- * unwrapped counterpart to `problemResult` for call sites that just want the
+ * The supplied status is preserved, including statuses the package does not
+ * register. Registered statuses use their canonical title; unregistered
+ * statuses use the generic title `Unknown Error`. This is the unwrapped
+ * counterpart to `problemResult` for call sites that just want the
  * `ProblemDetails` value — e.g. to embed as the `error` field of a JSON
  * response, rather than to return as a `Result`.
  *
- * @param status - HTTP status code (looked up via StandardError.getOrDefault)
+ * @param status - HTTP status code to preserve in the emitted problem
  * @param message - Human-readable explanation specific to this occurrence
  * @param timestamp - Optional caller-supplied diagnostic timestamp, preserved unchanged; when omitted, the package generates a canonical UTC ISO 8601 timestamp.
  * @param instance - Optional URI reference identifying this specific occurrence
@@ -519,7 +533,7 @@ export function problemDetails(
   timestamp?: string,
   instance?: string,
 ): StandardProblemDetails {
-  return StandardError.getOrDefault(status)
+  return new StandardError(status, resolveStandardTitle(status))
     .error(message, timestamp, instance)
     ._unsafeUnwrapErr();
 }

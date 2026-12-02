@@ -7,7 +7,11 @@
 
 import { errAsync, fromPromise, okAsync, type ResultAsync } from "neverthrow";
 import type { ProblemDetails } from "./problem-details";
-import { StandardError, toProblemDetails } from "./problem-details";
+import {
+  resolveStandardTitle,
+  StandardError,
+  toProblemDetails,
+} from "./problem-details";
 
 interface HttpLikeBodyReader {
   read(): Promise<{ done: boolean; value?: Uint8Array }>;
@@ -139,13 +143,14 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
   const maxErrorBodyBytes = getMaxErrorBodyBytes(options);
   return fromPromise(readBoundedErrorBody(response, maxErrorBodyBytes), (e) =>
     toProblemDetails(e, status),
-  ).andThen((errorText) =>
-    errAsync(
-      new StandardError(response.status, response.statusText)
+  ).andThen((errorText) => {
+    const title = response.statusText || resolveStandardTitle(response.status);
+    return errAsync(
+      new StandardError(response.status, title)
         .error(
-          `Failed to ${context}: ${response.status} ${response.statusText} - ${errorText}`,
+          `Failed to ${context}: ${response.status} ${title} - ${errorText}`,
         )
         ._unsafeUnwrapErr(),
-    ),
-  );
+    );
+  });
 }
