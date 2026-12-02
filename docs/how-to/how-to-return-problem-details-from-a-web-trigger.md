@@ -68,7 +68,13 @@ export async function trigger(request: {
 ```
 
 `toProblemDetails` leaves a value that is already shaped like Problem Details unchanged.
-Other thrown values become a package-generated value using the supplied fallback status and context.
+Other thrown values become a package-generated value using the supplied status and context.
+
+One status policy applies across the package: an explicitly supplied status is preserved,
+even when the package does not register it.
+Unregistered statuses use the generic title `Unknown Error`.
+`StandardError.getOrDefault` is the only API that substitutes 500,
+because it is a registry lookup rather than a constructor.
 
 ## Preserve an upstream HTTP failure
 
@@ -90,7 +96,10 @@ return result.match(
 );
 ```
 
-This preserves the upstream status and status text in the emitted Problem Details.
+This preserves the upstream status and status text in the emitted Problem Details,
+including an unregistered upstream status.
+When the upstream response has an empty `statusText`,
+the emitted title falls back to the registered title or `Unknown Error`.
 By default, diagnostic body detail is capped at 8 KiB;
 pass `{ maxErrorBodyBytes }`
 when a different positive safe-integer limit is needed.

@@ -32,7 +32,7 @@ RFC 9457-compatible problem document shape.
 | `code`           | `number`  | No       |
 | extension member | `unknown` | No       |
 
-`code` is an application-defined integer, independent of HTTP status. `isProblemDetails` does not validate extension codes: upstream problems with string codes still pass through unchanged.
+`timestamp` and `code` are package extensions rather than RFC 9457 members. `isProblemDetails` validates only the standard members (`type`, `title`, `status`, `detail`, `instance`). Extension members, including a non-string `timestamp` or a string `code`, pass through unchanged and do not cause an otherwise valid problem to be rejected. Use `isProblemDetailsWithCode` when numeric access to `code` is required.
 
 ### `StandardProblemDetails`
 
@@ -64,21 +64,25 @@ A `ProblemDetails` value with a required `errors: ValidationError[]` member.
 | `type`         | `string` getter                                                             | `https://httpstatuses.io/{status}`.                                                                                                                       |
 | `error`        | `(message, timestamp?, instance?) => Result<never, StandardProblemDetails>` | Produces an error result. When `timestamp` is omitted, it generates a canonical UTC ISO-8601 timestamp; a supplied timestamp is passed through unchanged. |
 | `add`          | `(status, title) => void`                                                   | Registers or replaces a status/title pair.                                                                                                                |
-| `getOrDefault` | `(statusCode) => StandardError`                                             | Returns a registered entry or the 500 entry.                                                                                                              |
+| `getOrDefault` | `(statusCode) => StandardError`                                             | Registry lookup: returns a registered entry or the 500 entry. It does not construct an error with an unregistered status.                                 |
 | `types`        | `ReadonlyMap<number, StandardError>` getter                                 | Returns an isolated snapshot of the registry.                                                                                                             |
 | `toExitCode`   | `(statusCode) => number`                                                    | Returns `1` for every input.                                                                                                                              |
 
 The registry contains the package's supported IANA 4xx and 5xx statuses. Status 418 is not pre-registered. `getOrDefault(418)` returns the 500 entry, while a directly constructed `new StandardError(418, "I'm a teapot")` retains 418.
 
+One status policy applies to every constructor and converter: an explicitly supplied status is preserved in the emitted problem, even when the package does not register it. Only `getOrDefault` substitutes 500, and it is documented as a lookup rather than a constructor. Registered statuses use their canonical title; unregistered statuses use the generic title `Unknown Error`.
+
 ### Problem Details conversion helpers
 
-| Export             | Signature                                                                                            | Behavior                                                                                                                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                        | Returns true when at least one standard member is present and all present standard members have valid primitive types.                                                                |
-| `toErrorMessage`   | `(error: unknown) => string`                                                                         | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback.                                                                                        |
-| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails`                              | Passes through Problem Details; otherwise creates a standard problem using fallback status 500 and optional context.                                                                  |
-| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>`        | Wraps `toProblemDetails` in an error result.                                                                                                                                          |
-| `problemDetails`   | `(status: number, message: string, timestamp?: string, instance?: string) => StandardProblemDetails` | Produces an unwrapped package-generated problem document. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged. |
+| Export             | Signature                                                                                            | Behavior                                                                                                                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                        | Returns true for a non-array object with at least one own data property among the standard members and valid member types; `status` must be a finite integer. Error instances, inherited members, and accessors are rejected without invoking getters. |
+| `toErrorMessage`   | `(error: unknown) => string`                                                                         | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback. An empty or unreadable `Error` message falls back to the standard unexpected-error message.                                                             |
+| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails`                              | Passes through Problem Details; otherwise creates a standard problem using the supplied status (500 by default) and optional context. The status is preserved even when unregistered.                                                                  |
+| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>`        | Wraps `toProblemDetails` in an error result.                                                                                                                                                                                                           |
+| `problemDetails`   | `(status: number, message: string, timestamp?: string, instance?: string) => StandardProblemDetails` | Produces an unwrapped package-generated problem document for the exact status supplied. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged.                                    |
+
+`toProblemDetails` passes genuine Problem Details through unchanged. Ordinary and subclassed `Error` instances are never mistaken for problems, even when they carry `status` or `type` members, so their messages survive normalisation.
 
 ## HTTP response adaptation
 
@@ -111,7 +115,7 @@ function validateHttpResponse<T extends HttpLikeResponse>(
 ): ResultAsync<T, ProblemDetails>;
 ```
 
-An `ok` response produces `Ok<T>`. A non-OK response produces a Problem Details error using the response's actual status and status text. A readable error body is consumed up to the configured byte limit and cancelled when additional data remains. Errors while reading an error body use fallback status 502 unless `status` is supplied.
+An `ok` response produces `Ok<T>`. A non-OK response produces a Problem Details error using the response's actual status and status text, so an unregistered upstream status is preserved just as it is by `problemDetails` and `toProblemDetails`. When `statusText` is empty, the registered title is used, falling back to `Unknown Error` for an unregistered status. A readable error body is consumed up to the configured byte limit and cancelled when additional data remains. Errors while reading an error body use fallback status 502 unless `status` is supplied.
 
 ## Shell helpers
 
