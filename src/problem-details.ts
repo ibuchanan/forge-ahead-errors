@@ -311,8 +311,18 @@ export function isProblemDetails(error: unknown): error is ProblemDetails {
   if (!error || typeof error !== "object") {
     return false;
   }
+  if (Array.isArray(error)) {
+    return false;
+  }
+  if (isErrorInstance(error)) {
+    return false;
+  }
 
-  const candidate = error as Record<string, unknown>;
+  const descriptors = ownPropertyDescriptors(error);
+  if (!descriptors) {
+    return false;
+  }
+
   const standardMembers = {
     type: "string",
     title: "string",
@@ -323,27 +333,64 @@ export function isProblemDetails(error: unknown): error is ProblemDetails {
 
   let hasStandardMember = false;
   for (const [member, expectedType] of Object.entries(standardMembers)) {
-    const value = candidate[member];
-    if (value !== undefined) {
-      hasStandardMember = true;
-      if (typeof value !== expectedType) {
-        return false;
-      }
+    const descriptor = descriptors[member];
+    if (!descriptor) {
+      continue;
+    }
+    // Accessors are rejected without being invoked, so a hostile getter
+    // cannot throw out of a catch-block guard.
+    if (!("value" in descriptor)) {
+      return false;
+    }
+    const value = descriptor.value;
+    if (value === undefined) {
+      continue;
+    }
+    hasStandardMember = true;
+    if (typeof value !== expectedType) {
+      return false;
+    }
+    if (member === "status" && !Number.isInteger(value)) {
+      return false;
     }
   }
 
-  return (
-    hasStandardMember &&
-    (candidate.timestamp === undefined ||
-      typeof candidate.timestamp === "string")
-  );
+  // Non-standard extensions, including the package's `timestamp`, are not
+  // validated: an unexpected extension must not discard a valid problem.
+  return hasStandardMember;
+}
+
+function isErrorInstance(value: object): boolean {
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
+}
+
+function ownPropertyDescriptors(
+  value: object,
+): PropertyDescriptorMap | undefined {
+  try {
+    return Object.getOwnPropertyDescriptors(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Narrow an unknown value to a Problem Details payload with a safe integer code. */
 export function isProblemDetailsWithCode(
   value: unknown,
 ): value is ProblemDetails & { code: number } {
-  return isProblemDetails(value) && Number.isSafeInteger(value.code);
+  if (!isProblemDetails(value)) {
+    return false;
+  }
+  const descriptor = ownPropertyDescriptors(value)?.code;
+  return (
+    descriptor !== undefined &&
+    "value" in descriptor &&
+    Number.isSafeInteger(descriptor.value)
+  );
 }
 
 /**
@@ -369,7 +416,11 @@ export function toErrorMessage(error: unknown): string {
     return error.detail || error.title || "An unexpected error occurred.";
   }
   if (error instanceof Error) {
-    return error.message;
+    try {
+      return error.message || "An unexpected error occurred.";
+    } catch {
+      return "An unexpected error occurred.";
+    }
   }
   if (typeof error === "string" && error.length > 0) {
     return error;

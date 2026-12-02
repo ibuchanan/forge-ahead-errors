@@ -522,6 +522,100 @@ describe("isProblemDetails", () => {
     expect(isProblemDetails(new Error("oops"))).toBe(false);
   });
 
+  it.each([
+    ["a status member", Object.assign(new Error("disk full"), { status: 503 })],
+    [
+      "a type member",
+      Object.assign(new Error("upstream failed"), { type: "system" }),
+    ],
+    [
+      "both members",
+      Object.assign(new Error("rate limited"), {
+        type: "https://example.com/problems/rate-limited",
+        status: 429,
+      }),
+    ],
+  ])(
+    "rejects an Error carrying %s and preserves its message",
+    (_label, error) => {
+      expect(isProblemDetails(error)).toBe(false);
+      expect(toErrorMessage(error)).toBe(error.message);
+      expect(toProblemDetails(error).detail).toBe(error.message);
+    },
+  );
+
+  it.each([
+    ["an inherited member", Object.create({ title: "Inherited" })],
+    ["an array carrying a member", Object.assign([], { title: "Array" })],
+  ])("rejects %s", (_label, value) => {
+    expect(isProblemDetails(value)).toBe(false);
+  });
+
+  it("returns false without invoking a getter that would yield a valid member", () => {
+    let read = false;
+    const candidate = Object.defineProperty({}, "title", {
+      enumerable: true,
+      get() {
+        read = true;
+        return "Not Found";
+      },
+    });
+
+    expect(isProblemDetails(candidate)).toBe(false);
+    expect(read).toBe(false);
+  });
+
+  it("returns false instead of throwing when a member accessor throws", () => {
+    const candidate = Object.defineProperty({}, "detail", {
+      get() {
+        throw new Error("hostile getter");
+      },
+    });
+
+    expect(() => isProblemDetails(candidate)).not.toThrow();
+    expect(isProblemDetails(candidate)).toBe(false);
+  });
+
+  it("returns false instead of throwing when the prototype trap throws", () => {
+    const candidate = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error("hostile prototype trap");
+        },
+      },
+    );
+
+    expect(() => isProblemDetails(candidate)).not.toThrow();
+    expect(isProblemDetails(candidate)).toBe(false);
+  });
+
+  it("returns false instead of throwing when proxy traps throw", () => {
+    const candidate = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("hostile get trap");
+        },
+        getOwnPropertyDescriptor() {
+          throw new Error("hostile descriptor trap");
+        },
+        ownKeys() {
+          throw new Error("hostile ownKeys trap");
+        },
+      },
+    );
+
+    expect(() => isProblemDetails(candidate)).not.toThrow();
+    expect(isProblemDetails(candidate)).toBe(false);
+  });
+
+  it("accepts a candidate whose serialised form is a non-empty document", () => {
+    const candidate = { title: "Not Found", status: 404 };
+    expect(isProblemDetails(candidate)).toBe(true);
+    expect(JSON.parse(JSON.stringify(candidate))).toEqual(candidate);
+  });
+
   it("should accept a partial ProblemDetails object with extensions", () => {
     const candidate = {
       title: "Not Found",
@@ -541,6 +635,19 @@ describe("isProblemDetails", () => {
       timestamp: "2024-01-01T00:00:00.000Z",
     };
     expect(isProblemDetails(candidate)).toBe(false);
+  });
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["positive infinity", Number.POSITIVE_INFINITY],
+    ["negative infinity", Number.NEGATIVE_INFINITY],
+    ["a fraction", 404.5],
+  ])("rejects %s as a status", (_label, status) => {
+    expect(isProblemDetails({ title: "Failure", status })).toBe(false);
+  });
+
+  it.each([100, 404, 599])("accepts the finite integer status %i", (status) => {
+    expect(isProblemDetails({ title: "Failure", status })).toBe(true);
   });
 
   it("should return false for an empty object", () => {
@@ -596,6 +703,27 @@ describe("isProblemDetailsWithCode", () => {
     }
   });
 
+  it("does not invoke a code accessor and returns false instead", () => {
+    const value = Object.defineProperty({ title: "Domain failure" }, "code", {
+      enumerable: true,
+      get() {
+        throw new Error("hostile code getter");
+      },
+    });
+
+    expect(isProblemDetails(value)).toBe(true);
+    expect(() => isProblemDetailsWithCode(value)).not.toThrow();
+    expect(isProblemDetailsWithCode(value)).toBe(false);
+  });
+
+  it("requires the code to be an own data property", () => {
+    const value = Object.create({ code: 7 }) as { title?: string };
+    value.title = "Domain failure";
+
+    expect(isProblemDetails(value)).toBe(true);
+    expect(isProblemDetailsWithCode(value)).toBe(false);
+  });
+
   it("accepts zero and the safe-integer boundary", () => {
     for (const code of [0, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
       const value: unknown = { title: "Domain failure", code };
@@ -621,12 +749,31 @@ describe("toErrorMessage", () => {
     expect(toErrorMessage(error)).toBe("something broke");
   });
 
+  it("returns the fallback when an Error message accessor throws", () => {
+    const error = new Error("seed");
+    Object.defineProperty(error, "message", {
+      get() {
+        throw new Error("hostile message getter");
+      },
+    });
+
+    expect(() => toErrorMessage(error)).not.toThrow();
+    expect(toErrorMessage(error)).toBe("An unexpected error occurred.");
+  });
+
   it("should return a non-empty plain string as-is", () => {
     expect(toErrorMessage("plain error string")).toBe("plain error string");
   });
 
   it("should return the fallback message for an empty string", () => {
     expect(toErrorMessage("")).toBe("An unexpected error occurred.");
+  });
+
+  it("should return the fallback message for an Error with an empty message", () => {
+    expect(toErrorMessage(new Error(""))).toBe("An unexpected error occurred.");
+    expect(toProblemDetails(new Error("")).detail).toBe(
+      "An unexpected error occurred.",
+    );
   });
 
   it("should return the fallback message for null", () => {
@@ -887,7 +1034,7 @@ describe("Problem Details boundary properties", () => {
     );
   });
 
-  it.each(["type", "title", "status", "detail", "instance", "timestamp"])(
+  it.each(["type", "title", "status", "detail", "instance"])(
     "rejects a defined wrong type for %s, even with other valid members",
     (member) => {
       const wrongValue =
@@ -912,6 +1059,31 @@ describe("Problem Details boundary properties", () => {
       );
     },
   );
+
+  it("accepts only finite integer statuses", () => {
+    fc.assert(
+      fc.property(fc.double(), (status) => {
+        expect(isProblemDetails({ title: "Failure", status })).toBe(
+          Number.isInteger(status),
+        );
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it("does not discard a valid problem because of a non-standard extension", () => {
+    const problem = {
+      title: "Upstream failure",
+      status: 502,
+      timestamp: 1_700_000_000_000,
+      code: "E_UPSTREAM",
+      traceId: { nested: true },
+      retryAfter: 30,
+    };
+
+    expect(isProblemDetails(problem)).toBe(true);
+    expect(toProblemDetails(problem)).toBe(problem);
+  });
 
   it("recognizes codes exactly when they are safe integers on valid problems", () => {
     const code = fc.oneof(
