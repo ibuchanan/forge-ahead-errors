@@ -21,21 +21,21 @@ npm run check
 2. Run `npm test` and `npm run typecheck` while iterating. Use `npm run test:watch` for repeated test runs.
 3. Run `npm run check` before opening a pull request. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for collaboration rules.
 
-`check` delegates to Lefthook: lint (Biome lint, formatting, and TypeScript typechecking), tests, and `pack:check` run in parallel. `pack:check` builds the package, runs `test:types` against its public exports with strict NodeNext ESM and CommonJS consumer fixtures, and runs `npm pack --dry-run --ignore-scripts` to inspect the publishable files without publishing. Pre-commit runs the repository formatter and stages formatting fixes; pre-push runs `check`.
+`check` delegates to Lefthook: lint (Biome lint, formatting, and TypeScript typechecking), tests, and `pack:check` run in parallel. `pack:check` builds the package, runs `test:types` against its public exports with strict NodeNext ESM and CommonJS consumer fixtures, inspects the publishable files with `npm pack --dry-run --ignore-scripts`, then packs a tarball, installs it into a temporary consumer, and loads the root entry through both ESM and CommonJS plus the ESM-only testing subpath. Pre-commit runs the repository formatter and stages formatting fixes; pre-push runs `check`.
 
-| Command                 | Use                                                    |
-| ----------------------- | ------------------------------------------------------ |
-| `npm test`              | Run the Vitest suite once.                             |
-| `npm run test:watch`    | Run Vitest in watch mode.                              |
-| `npm run test:coverage` | Run tests with V8 coverage in `coverage/`.             |
-| `npm run typecheck`     | Typecheck without emitting files.                      |
-| `npm run format`        | Format supported files with Biome.                     |
-| `npm run format:check`  | Check formatting without modifying files.              |
-| `npm run lint:check`    | Run Biome lint.                                        |
-| `npm run lint:fix`      | Apply supported Biome lint fixes.                      |
-| `npm run build`         | Rebuild `dist/`.                                       |
-| `npm run pack:check`    | Build and inspect npm package contents without upload. |
-| `npm run clean`         | Remove `dist/` and `coverage/`.                        |
+| Command                 | Use                                                 |
+| ----------------------- | --------------------------------------------------- |
+| `npm test`              | Run the Vitest suite once.                          |
+| `npm run test:watch`    | Run Vitest in watch mode.                           |
+| `npm run test:coverage` | Run tests with V8 coverage in `coverage/`.          |
+| `npm run typecheck`     | Typecheck without emitting files.                   |
+| `npm run format`        | Format supported files with Biome.                  |
+| `npm run format:check`  | Check formatting without modifying files.           |
+| `npm run lint:check`    | Run Biome lint.                                     |
+| `npm run lint:fix`      | Apply supported Biome lint fixes.                   |
+| `npm run build`         | Rebuild `dist/`.                                    |
+| `npm run pack:check`    | Build, inspect, and load the package as a consumer. |
+| `npm run clean`         | Remove `dist/` and `coverage/`.                     |
 
 Biome also formats Markdown in this repository. Keep documentation changes in the appropriate [tutorial](docs/tutorial/tutorial-validate-upstream-responses.md), [how-to](docs/how-to/how-to-define-domain-problems.md), [reference](docs/reference/reference.md), or [explanation](docs/explanation/explanation-typed-errors-at-forge-boundaries.md); keep the README a short entry point.
 
@@ -66,7 +66,7 @@ npm run build
 npm run pack:check
 ```
 
-Inspect the package dry-run output if you change exports or build configuration. The `./testing` subpath uses Vitest and declares it as an optional peer dependency; consumers using these helpers need Vitest. Do not edit generated `dist/` files directly.
+Inspect the package dry-run output if you change exports or build configuration. `pack:check` also installs the packed tarball into a temporary consumer and verifies that the root entry loads through ESM and CommonJS, the testing subpath loads through ESM, and CommonJS `require` of the testing subpath is rejected. The `./testing` subpath uses Vitest and declares it as an optional peer dependency; consumers using these helpers need Vitest. Do not edit generated `dist/` files directly.
 
 ## Prepare a release
 
