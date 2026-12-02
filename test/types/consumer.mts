@@ -1,6 +1,19 @@
-import { err, ok } from "@forge-ahead/errors";
+import { err, ok, problemDetails, StandardError } from "@forge-ahead/errors";
 import { expectErr, expectOk } from "@forge-ahead/errors/testing";
 import { expect, expectTypeOf } from "vitest";
+
+StandardError.getOrDefault(404).error("missing", {
+  timestamp: "2024-01-01T00:00:00.000Z",
+  instance: "https://example.test/items/1",
+});
+problemDetails(404, "missing", { instance: "https://example.test/items/1" });
+StandardError.getOrDefault(404).error(
+  "missing",
+  // @ts-expect-error Positional timestamps are not accepted.
+  "https://example.test/items/1",
+);
+// @ts-expect-error Positional timestamps are not accepted.
+problemDetails(404, "missing", "https://example.test/items/1");
 
 const value = expectOk(ok({ id: 42 }));
 const error = expectErr(err({ code: "FAIL" as const }));

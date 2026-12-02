@@ -95,7 +95,7 @@ describe("StandardError", () => {
       const customTimestamp = "2024-01-15T10:30:00.000Z";
 
       const problemDetails = expectErr(
-        error.error("Invalid input", customTimestamp),
+        error.error("Invalid input", { timestamp: customTimestamp }),
       );
       expect(problemDetails.timestamp).toBe(customTimestamp);
     });
@@ -105,31 +105,32 @@ describe("StandardError", () => {
       const callerTimestamp = "upstream-clock-unavailable";
 
       const problemDetails = expectErr(
-        error.error("Invalid input", callerTimestamp),
+        error.error("Invalid input", { timestamp: callerTimestamp }),
       );
       expect(problemDetails.timestamp).toBe(callerTimestamp);
     });
 
-    it("should include instance when provided", () => {
+    it("records an instance URI as instance and generates a timestamp", () => {
       const error = new StandardError(404, "Not Found");
+      const instance = "https://api.example.com/users/123";
 
       const problemDetails = expectErr(
-        error.error(
-          "User not found",
-          undefined,
-          "https://api.example.com/users/123",
-        ),
+        error.error("User not found", { instance }),
       );
-      expect(problemDetails.instance).toBe("https://api.example.com/users/123");
+      expect(problemDetails.instance).toBe(instance);
+      expect(problemDetails.timestamp).not.toBe(instance);
+      expect(problemDetails.timestamp).toBe(
+        new Date(problemDetails.timestamp).toISOString(),
+      );
     });
 
-    it("should handle all parameters provided", () => {
+    it("should handle all options provided", () => {
       const error = new StandardError(403, "Forbidden");
       const timestamp = "2024-02-14T12:00:00.000Z";
       const instance = "https://api.example.com/resource";
 
       const problemDetails = expectErr(
-        error.error("Access denied", timestamp, instance),
+        error.error("Access denied", { timestamp, instance }),
       );
       expect(problemDetails.type).toBe("https://httpstatuses.io/403");
       expect(problemDetails.title).toBe("Forbidden");
@@ -384,7 +385,10 @@ describe("StandardError", () => {
       const instance = "https://api.example.com/endpoint";
 
       const problemDetails = expectErr(
-        serverError.error("Unexpected error occurred", timestamp, instance),
+        serverError.error("Unexpected error occurred", {
+          timestamp,
+          instance,
+        }),
       );
       expect(problemDetails.status).toBe(500);
       expect(problemDetails.timestamp).toBe(timestamp);
@@ -420,11 +424,10 @@ describe("StandardError", () => {
       const error = new StandardError(404, "Not Found");
 
       const problemDetails = expectErr(
-        error.error(
-          "Resource not found",
-          "2024-01-01T00:00:00.000Z",
-          "https://example.com/resource/1",
-        ),
+        error.error("Resource not found", {
+          timestamp: "2024-01-01T00:00:00.000Z",
+          instance: "https://example.com/resource/1",
+        }),
       );
       expect(problemDetails.type).toBe("https://httpstatuses.io/404");
       expect(problemDetails.title).toBe("Not Found");
@@ -978,9 +981,22 @@ describe("problemDetails", () => {
   it("should pass through optional timestamp and instance unchanged", () => {
     const timestamp = "2024-02-14T12:00:00.000Z";
     const instance = "https://api.example.com/resource";
-    const pd = problemDetails(403, "Access denied", timestamp, instance);
+    const pd = problemDetails(403, "Access denied", { timestamp, instance });
     expect(pd.timestamp).toBe(timestamp);
     expect(pd.instance).toBe(instance);
+  });
+
+  it("records an instance URI as instance and generates a timestamp", () => {
+    const instance = "https://api.example.com/resource";
+    const before = Date.now();
+    const pd = problemDetails(403, "Access denied", { instance });
+    const after = Date.now();
+
+    expect(pd.instance).toBe(instance);
+    expect(pd.timestamp).not.toBe(instance);
+    const parsed = new Date(pd.timestamp).getTime();
+    expect(parsed).toBeGreaterThanOrEqual(before);
+    expect(parsed).toBeLessThanOrEqual(after);
   });
 
   it("should produce a current ISO 8601 timestamp when timestamp is omitted", () => {

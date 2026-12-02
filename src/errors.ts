@@ -35,6 +35,7 @@ export type {
 export { validateHttpResponse } from "./http-response";
 // Problem Details types and utilities
 export type {
+  DiagnosticOptions,
   ProblemDetails,
   StandardErrorRegistry,
   StandardProblemDetails,

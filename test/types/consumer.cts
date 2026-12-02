@@ -1,4 +1,22 @@
-import { err, ok, type Result } from "@forge-ahead/errors";
+import {
+  err,
+  ok,
+  problemDetails,
+  StandardError,
+  type Result,
+} from "@forge-ahead/errors";
+
+StandardError.getOrDefault(404).error("missing", {
+  instance: "https://example.test/items/1",
+});
+problemDetails(404, "missing", { instance: "https://example.test/items/1" });
+StandardError.getOrDefault(404).error(
+  "missing",
+  // @ts-expect-error Positional timestamps are not accepted.
+  "https://example.test/items/1",
+);
+// @ts-expect-error Positional timestamps are not accepted.
+problemDetails(404, "missing", "https://example.test/items/1");
 
 export const value: Result<{ id: number }, never> = ok({ id: 42 });
 export const error: Result<never, { code: "FAIL" }> = err({

@@ -38,6 +38,28 @@ RFC 9457-compatible problem document shape.
 
 Package-generated Problem Details. `type`, `title`, `status`, `detail`, and `timestamp` are required. When the caller omits `timestamp`, the package generates a canonical UTC ISO-8601 value. A caller-supplied `timestamp` is preserved unchanged; callers are responsible for its format.
 
+### `DiagnosticOptions`
+
+Optional diagnostic metadata accepted by `StandardError.error` and `problemDetails`.
+
+| Property    | Type     | Description                                                                                      |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `timestamp` | `string` | Caller-supplied timestamp, preserved unchanged. When omitted, the package generates a UTC value. |
+| `instance`  | `string` | URI reference identifying this specific occurrence. It is never interpreted as a timestamp.      |
+
+```ts
+import { problemDetails, StandardError } from "@forge-ahead/errors";
+
+const result = StandardError.getOrDefault(404).error("Workspace not found", {
+  instance: "/workspaces/42",
+});
+const problem = problemDetails(404, "Workspace not found", {
+  instance: "/workspaces/42",
+});
+```
+
+Use the options form: the removed positional `(timestamp, instance)` form made it too easy to record an instance URI as the timestamp.
+
 ### `ValidationError`
 
 A field-level error.
@@ -56,17 +78,17 @@ A `ProblemDetails` value with a required `errors: ValidationError[]` member.
 
 `StandardError` associates an HTTP status with a title and produces `Result<never, StandardProblemDetails>` values.
 
-| Member         | Signature                                                                   | Behavior                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| constructor    | `new StandardError(status, title)`                                          | Creates an immutable status/title pair.                                                                                                                   |
-| `status`       | `number`                                                                    | HTTP status associated with the instance.                                                                                                                 |
-| `title`        | `string`                                                                    | Human-readable title associated with the instance.                                                                                                        |
-| `type`         | `string` getter                                                             | `https://httpstatuses.io/{status}`.                                                                                                                       |
-| `error`        | `(message, timestamp?, instance?) => Result<never, StandardProblemDetails>` | Produces an error result. When `timestamp` is omitted, it generates a canonical UTC ISO-8601 timestamp; a supplied timestamp is passed through unchanged. |
-| `add`          | `(status, title) => void`                                                   | Registers an app-specific status on the shared registry. Process-wide and persistent across warm invocations. Throws for a built-in status.               |
-| `getOrDefault` | `(statusCode, registry?) => StandardError`                                  | Registry lookup: returns a registered entry or the 500 entry. Pass an isolated registry to keep app-specific statuses out of the shared defaults.         |
-| `types`        | `ReadonlyMap<number, StandardError>` getter                                 | Returns an isolated snapshot of the registry. The built-in registry is initialised on first access.                                                       |
-| `toExitCode`   | `(statusCode) => number`                                                    | Returns `1` for every input.                                                                                                                              |
+| Member         | Signature                                                      | Behavior                                                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| constructor    | `new StandardError(status, title)`                             | Creates an immutable status/title pair.                                                                                                                                                                             |
+| `status`       | `number`                                                       | HTTP status associated with the instance.                                                                                                                                                                           |
+| `title`        | `string`                                                       | Human-readable title associated with the instance.                                                                                                                                                                  |
+| `type`         | `string` getter                                                | `https://httpstatuses.io/{status}`.                                                                                                                                                                                 |
+| `error`        | `(message, options?) => Result<never, StandardProblemDetails>` | Produces an error result. `options` accepts an optional `timestamp` and `instance`. When `timestamp` is omitted, it generates a canonical UTC ISO-8601 timestamp; a supplied timestamp is passed through unchanged. |
+| `add`          | `(status, title) => void`                                      | Registers an app-specific status on the shared registry. Process-wide and persistent across warm invocations. Throws for a built-in status.                                                                         |
+| `getOrDefault` | `(statusCode, registry?) => StandardError`                     | Registry lookup: returns a registered entry or the 500 entry. Pass an isolated registry to keep app-specific statuses out of the shared defaults.                                                                   |
+| `types`        | `ReadonlyMap<number, StandardError>` getter                    | Returns an isolated snapshot of the registry. The built-in registry is initialised on first access.                                                                                                                 |
+| `toExitCode`   | `(statusCode) => number`                                       | Returns `1` for every input.                                                                                                                                                                                        |
 
 The registry contains the package's supported IANA 4xx and 5xx statuses. Status 418 is not pre-registered. `getOrDefault(418)` returns the 500 entry, while a directly constructed `new StandardError(418, "I'm a teapot")` retains 418.
 
@@ -115,13 +137,13 @@ One status policy applies to every constructor and converter: an explicitly supp
 
 ### Problem Details conversion helpers
 
-| Export             | Signature                                                                                            | Behavior                                                                                                                                                                                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                        | Returns true for a non-array object with at least one own data property among the standard members and valid member types; `status` must be a finite integer. Error instances, inherited members, and accessors are rejected without invoking getters. |
-| `toErrorMessage`   | `(error: unknown) => string`                                                                         | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback. An empty or unreadable `Error` message falls back to the standard unexpected-error message.                                                             |
-| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails`                              | Passes through Problem Details; otherwise creates a standard problem using the supplied status (500 by default) and optional context. The status is preserved even when unregistered.                                                                  |
-| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>`        | Wraps `toProblemDetails` in an error result.                                                                                                                                                                                                           |
-| `problemDetails`   | `(status: number, message: string, timestamp?: string, instance?: string) => StandardProblemDetails` | Produces an unwrapped package-generated problem document for the exact status supplied. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged.                                    |
+| Export             | Signature                                                                                     | Behavior                                                                                                                                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isProblemDetails` | `(error: unknown) => error is ProblemDetails`                                                 | Returns true for a non-array object with at least one own data property among the standard members and valid member types; `status` must be a finite integer. Error instances, inherited members, and accessors are rejected without invoking getters. |
+| `toErrorMessage`   | `(error: unknown) => string`                                                                  | Selects Problem Details detail/title, `Error.message`, a non-empty string, or a safe fallback. An empty or unreadable `Error` message falls back to the standard unexpected-error message.                                                             |
+| `toProblemDetails` | `(error: unknown, status?: number, context?: string) => ProblemDetails`                       | Passes through Problem Details; otherwise creates a standard problem using the supplied status (500 by default) and optional context. The status is preserved even when unregistered.                                                                  |
+| `problemResult`    | `<T = never>(error: unknown, status?: number, context?: string) => Result<T, ProblemDetails>` | Wraps `toProblemDetails` in an error result.                                                                                                                                                                                                           |
+| `problemDetails`   | `(status: number, message: string, options?: DiagnosticOptions) => StandardProblemDetails`    | Produces an unwrapped package-generated problem document for the exact status supplied. It generates a canonical UTC ISO-8601 timestamp when omitted and otherwise passes the supplied timestamp through unchanged.                                    |
 
 `toProblemDetails` passes genuine Problem Details through unchanged. Ordinary and subclassed `Error` instances are never mistaken for problems, even when they carry `status` or `type` members, so their messages survive normalisation.
 
