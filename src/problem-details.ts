@@ -204,25 +204,40 @@ export class StandardError {
   }
 
   /**
-   * Map HTTP status code to appropriate shell exit code
+   * Map an HTTP status code to a shell exit code
    *
-   * Any error (4xx or 5xx) results in exit code 1, indicating the CLI
-   * encountered an error condition that prevented successful completion.
-   * Success (2xx) should not use this method.
+   * Success (2xx) maps to `0`; any error (4xx or 5xx) maps to `1`, indicating
+   * the process did not complete successfully. Informational (1xx),
+   * redirection (3xx), and invalid statuses do not have a single sensible
+   * shell result, so they throw a `RangeError` instead of misreporting.
    *
-   * @param statusCode - HTTP status code (unused, always returns 1)
-   * @returns Shell exit code 1 for any error
+   * @param statusCode - HTTP status code to map
+   * @returns Shell exit code `0` for 2xx and `1` for 4xx/5xx
+   * @throws {RangeError} If `statusCode` is not a 2xx, 4xx, or 5xx integer
    *
    * @example
    * ```typescript
    * const result = StandardError.getOrDefault(404).error("Not found");
-   * if (result.isErr()) {
-   *   process.exit(StandardError.toExitCode(result.error.status));
-   * }
+   * const status = result.isOk() ? 200 : result.error.status;
+   * process.exit(StandardError.toExitCode(status));
    * ```
    */
-  static toExitCode(_statusCode: number): number {
-    return 1;
+  static toExitCode(statusCode: number): number {
+    if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
+      throw new RangeError(
+        `HTTP status ${statusCode} is not a valid status code.`,
+      );
+    }
+    if (statusCode >= 200 && statusCode <= 299) {
+      return 0;
+    }
+    if (statusCode >= 400 && statusCode <= 599) {
+      return 1;
+    }
+    throw new RangeError(
+      `HTTP status ${statusCode} is neither a success nor an error status; ` +
+        "it has no unambiguous shell exit code.",
+    );
   }
 
   /**
@@ -672,9 +687,14 @@ export function problemDetails(
  * - Exit with 0 on success
  * - Exit with 1 for any error (4xx or 5xx - prevents shell script continuation)
  *
- * This map documents standard POSIX shell exit codes for reference.
+ * This map documents standard POSIX shell exit codes for reference. It is
+ * exported as a `ReadonlyMap` so consumers cannot change it for every importer
+ * in the process.
  */
-export const ShellExitCodes = new Map<number, string>([
+export const ShellExitCodes: ReadonlyMap<number, string> = new Map<
+  number,
+  string
+>([
   [0, "Success"],
   [1, "Catchall for general errors"],
   [2, "Misuse of shell builtins"],

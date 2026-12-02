@@ -450,11 +450,19 @@ describe("StandardError", () => {
   });
 
   describe("toExitCode() method", () => {
+    it("should return 0 for 2xx success statuses", () => {
+      expect(StandardError.toExitCode(200)).toBe(0);
+      expect(StandardError.toExitCode(201)).toBe(0);
+      expect(StandardError.toExitCode(204)).toBe(0);
+      expect(StandardError.toExitCode(299)).toBe(0);
+    });
+
     it("should return 1 for 4xx client errors", () => {
       expect(StandardError.toExitCode(400)).toBe(1);
       expect(StandardError.toExitCode(404)).toBe(1);
       expect(StandardError.toExitCode(415)).toBe(1);
       expect(StandardError.toExitCode(416)).toBe(1);
+      expect(StandardError.toExitCode(418)).toBe(1);
       expect(StandardError.toExitCode(499)).toBe(1);
     });
 
@@ -465,18 +473,29 @@ describe("StandardError", () => {
       expect(StandardError.toExitCode(599)).toBe(1);
     });
 
-    it("should return 1 for any non-success status code", () => {
-      expect(StandardError.toExitCode(200)).toBe(1);
-      expect(StandardError.toExitCode(301)).toBe(1);
-      expect(StandardError.toExitCode(304)).toBe(1);
-      expect(StandardError.toExitCode(418)).toBe(1);
+    it("should throw for redirect statuses", () => {
+      expect(() => StandardError.toExitCode(301)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(304)).toThrow(RangeError);
     });
 
-    it("should handle all registered error codes consistently", () => {
-      const registeredCodes = [404, 415, 416, 500, 507];
-      registeredCodes.forEach((code) => {
-        expect(StandardError.toExitCode(code)).toBe(1);
-      });
+    it("should throw for informational statuses", () => {
+      expect(() => StandardError.toExitCode(100)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(103)).toThrow(RangeError);
+    });
+
+    it("should throw for values outside the HTTP status range", () => {
+      expect(() => StandardError.toExitCode(0)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(99)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(600)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(404.5)).toThrow(RangeError);
+      expect(() => StandardError.toExitCode(Number.NaN)).toThrow(RangeError);
+    });
+
+    it("should agree with the ShellExitCodes table for success and error", () => {
+      expect(ShellExitCodes.get(StandardError.toExitCode(200))).toBe("Success");
+      expect(ShellExitCodes.get(StandardError.toExitCode(404))).toBe(
+        "Catchall for general errors",
+      );
     });
   });
 

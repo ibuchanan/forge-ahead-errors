@@ -88,7 +88,7 @@ A `ProblemDetails` value with a required `errors: ValidationError[]` member.
 | `add`          | `(status, title) => void`                                      | Registers an app-specific status on the shared registry. Process-wide and persistent across warm invocations. Throws for a built-in status.                                                                         |
 | `getOrDefault` | `(statusCode, registry?) => StandardError`                     | Registry lookup: returns a registered entry or the 500 entry. Pass an isolated registry to keep app-specific statuses out of the shared defaults.                                                                   |
 | `types`        | `ReadonlyMap<number, StandardError>` getter                    | Returns an isolated snapshot of the registry. The built-in registry is initialised on first access.                                                                                                                 |
-| `toExitCode`   | `(statusCode) => number`                                       | Returns `1` for every input.                                                                                                                                                                                        |
+| `toExitCode`   | `(statusCode) => number`                                       | Maps 2xx to `0` and 4xx/5xx to `1`. Throws `RangeError` for 1xx, 3xx, and invalid statuses.                                                                                                                         |
 
 The registry contains the package's supported IANA 4xx and 5xx statuses. Status 418 is not pre-registered. `getOrDefault(418)` returns the 500 entry, while a directly constructed `new StandardError(418, "I'm a teapot")` retains 418.
 
@@ -191,4 +191,16 @@ For the Web Streams and UTF-8 reasoning behind these guarantees, see [bounded er
 
 ### `ShellExitCodes`
 
-`ShellExitCodes` is a `Map<number, string>` documenting common shell exit-code meanings. It is descriptive data; it does not perform process termination.
+`ShellExitCodes` is a `ReadonlyMap<number, string>` documenting common shell exit-code meanings. It is descriptive data; it does not perform process termination. The export is read-only at the type level, so a consumer cannot replace an entry for every importer in the process.
+
+### `StandardError.toExitCode`
+
+`StandardError.toExitCode(status)` maps a completed HTTP outcome to a shell exit code:
+
+| Status            | Exit code | Meaning                                                     |
+| ----------------- | --------- | ----------------------------------------------------------- |
+| 2xx               | `0`       | Success                                                     |
+| 4xx, 5xx          | `1`       | Error; prevents shell-script continuation                   |
+| 1xx, 3xx, invalid | throws    | `RangeError`; there is no unambiguous success-or-error code |
+
+Use the method only for a status that represents the process outcome. A redirect or informational status is not a success or a failure by itself, so the method throws instead of silently exiting with the wrong code. Application-defined problem codes are separate from HTTP statuses and shell exit codes; map them at the CLI boundary as described in [How to create a downstream error registry](../how-to/how-to-create-a-downstream-error-registry.md).

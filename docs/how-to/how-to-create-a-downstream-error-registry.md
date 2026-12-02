@@ -62,7 +62,7 @@ result.match(
 );
 ```
 
-Adjust the mapping to your CLI's documented exit-status policy. `StandardError.toExitCode()` always returns `1`; it does not map application codes.
+Adjust the mapping to your CLI's documented exit-status policy. `StandardError.toExitCode()` maps HTTP statuses only (2xx to `0`, 4xx/5xx to `1`, and throws for redirects); it does not map application codes.
 
 ## Map the problem to a JSON-RPC error
 
