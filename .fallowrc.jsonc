@@ -1,0 +1,35 @@
+{
+  // This file is JSONC: fallow reads these comments; generic JSON tools may not.
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+
+  // Fallow discovers both public entry points on its own: the `index` build from
+  // `src/errors.ts` (tsdown) and the `./testing` export from `src/testing.ts`
+  // (package.json). Do not seed a `src/index.ts` convention here; this package
+  // has no such file.
+
+  // Hand-written declaration shim referenced only by tsconfig.declarations.json
+  // `paths` (the declaration-build fallback for `vitest`). It is a tooling
+  // input, not importable source, so seed it as a support entry.
+  "supportEntry": ["scripts/types/**/*.d.ts"],
+
+  "duplicates": {
+    // Report every duplicate pair. Vitest test files stay excluded because
+    // fallow's default duplicate ignores already skip `**/*.test.*`.
+    "minOccurrences": 2
+  },
+
+  "health": {
+    // Pin the Istanbul report for deterministic local/CI CRAP scores.
+    // Regenerate it with `npm run test:coverage` before running fallow.
+    "coverage": "./coverage/coverage-final.json",
+
+    // Complexity and CRAP measure shipped code. A vitest `describe()` is one
+    // synthetic function (hundreds of lines by design), and test files are not
+    // instrumented, so including tests only produces noise.
+    "ignore": ["test/**"]
+  },
+
+  "rules": {
+    "unused-dependencies": "warn"
+  }
+}
