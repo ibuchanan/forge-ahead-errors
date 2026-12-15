@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented here.
 
+## [0.5.0] - 2026-12-15
+
+### 🚀 Features
+
+- _(errors)_ [**breaking**] Make status registry injectable and opt-in
+- _(errors)_ [**breaking**] Replace positional metadata with options
+- _(errors)_ Add opt-in diagnostic capture
+- _(errors)_ Add Forge rate-limit and GraphQL support
+
+### 🐛 Bug Fixes
+
+- _(errors)_ Reject Error instances in the Problem Details guard
+- _(errors)_ Preserve explicit statuses across constructors
+- _(build)_ Make testing subpath ESM-only
+- _(http)_ Make validation resource-safe and Result-native
+- _(errors)_ [**breaking**] Make exit codes coherent and immutable
+- _(errors)_ Sanitise untrusted diagnostic text
+
+### 🚜 Refactor
+
+- _(errors)_ Remove neverthrow internal coupling
+
+### 📚 Documentation
+
+- _(specs)_ Add readiness research and guidance specs
+- _(errors)_ Document guard behavior and status policy
+- Document agent verification commands
+
+### 🧪 Testing
+
+- _(packaging)_ Verify packed package as a consumer
+
+### ⚙️ Miscellaneous Tasks
+
+- _(fallow)_ Add project-tailored analysis config
+
 ## [0.4.1] - 2026-11-18
 
 ### 🐛 Bug Fixes
