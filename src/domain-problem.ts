@@ -1,4 +1,5 @@
 import type { ProblemDetails } from "./problem-details";
+import { sanitiseText } from "./sanitise";
 
 /** A generated domain problem; unlike StandardProblemDetails, status is optional. */
 export interface DomainProblemDetails extends ProblemDetails {
@@ -90,8 +91,8 @@ export function defineProblem(definition: {
     ): DomainProblemDetails {
       return {
         type,
-        title,
-        detail,
+        title: sanitiseText(title),
+        detail: sanitiseText(detail),
         timestamp: options?.timestamp ?? new Date().toISOString(),
         ...(status !== undefined && { status }),
         ...(code !== undefined && { code }),

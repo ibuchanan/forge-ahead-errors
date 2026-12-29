@@ -26,10 +26,12 @@ export interface ProblemDetails {
   status?: number;
   /**
    * Untrusted human-readable explanation. Generated problems remove C0/C1
-   * control characters and redact common credential shapes before the text
-   * reaches this member; escape it at any presentation boundary.
+   * control characters and redact common credential shapes from `title` and
+   * `detail`; upstream problems passed through unchanged are not rewritten.
+   * Escape it at any presentation boundary.
    */
   detail?: string;
+  /** Caller-chosen URI reference for this occurrence, kept verbatim. */
   instance?: string;
   timestamp?: string;
   /** Application-defined integer code, independent of the HTTP status. The
@@ -349,7 +351,7 @@ export function buildStandardProblem(
     title: sanitiseText(title),
     status,
     detail: sanitiseText(message),
-    instance: instance,
+    ...(instance !== undefined && { instance }),
     timestamp: timestamp ?? new Date().toISOString(),
   };
 }
