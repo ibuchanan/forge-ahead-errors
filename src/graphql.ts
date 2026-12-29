@@ -26,6 +26,7 @@ import {
   problemDetails,
   toProblemDetails,
 } from "./problem-details";
+import { constructProblem } from "./internal/problem-construction";
 import { sanitiseText } from "./sanitise";
 
 const GRAPHQL_PROBLEM_TYPE = "urn:forge-ahead:problem:graphql-errors";
@@ -158,14 +159,15 @@ function parseGraphQLResponse<T>(
 function buildGraphQLProblem(
   errors: GraphQLResponseError[],
 ): GraphQLProblemDetails {
-  return {
-    type: GRAPHQL_PROBLEM_TYPE,
-    title: GRAPHQL_PROBLEM_TITLE,
-    status: 200,
-    detail: errors[0]?.message || FALLBACK_GRAPHQL_MESSAGE,
-    timestamp: new Date().toISOString(),
-    graphqlErrors: errors,
-  };
+  return constructProblem(
+    {
+      type: GRAPHQL_PROBLEM_TYPE,
+      title: GRAPHQL_PROBLEM_TITLE,
+      status: 200,
+      detail: errors[0]?.message || FALLBACK_GRAPHQL_MESSAGE,
+    },
+    { graphqlErrors: errors },
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

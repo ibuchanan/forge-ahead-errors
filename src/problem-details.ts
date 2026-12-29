@@ -10,7 +10,7 @@ import {
   captureDiagnostics,
   type DiagnosticCaptureOptions,
 } from "./diagnostics";
-import { sanitiseText } from "./sanitise";
+import { constructProblem } from "./internal/problem-construction";
 
 /**
  * RFC 9457: Problem Details for HTTP APIs
@@ -331,29 +331,33 @@ function standardProblemType(status: number): string {
 }
 
 /**
- * Build a package-generated problem directly, without a `Result`.
+ * Build a standard problem directly, without a `Result`.
  *
- * This is the single construction path behind `StandardError.error`,
- * `problemDetails`, and `validateHttpResponse`, so their diagnostics stay
- * identical and construction never depends on a third-party internal API.
+ * This is the standard-problem path behind `StandardError.error`,
+ * `problemDetails`, and `validateHttpResponse`: it derives the type from the
+ * status and leaves sanitisation and member omission to `constructProblem`.
  *
  * @internal
  */
-export function buildStandardProblem(
+export function buildStandardProblem<X extends object = Record<never, never>>(
   status: number,
   title: string,
   message: string,
   options: DiagnosticOptions = {},
-): StandardProblemDetails {
+  extensions?: X,
+): StandardProblemDetails & X {
   const { timestamp, instance } = options ?? {};
-  return {
-    type: standardProblemType(status),
-    title: sanitiseText(title),
-    status,
-    detail: sanitiseText(message),
-    ...(instance !== undefined && { instance }),
-    timestamp: timestamp ?? new Date().toISOString(),
-  };
+  return constructProblem(
+    {
+      type: standardProblemType(status),
+      title,
+      status,
+      detail: message,
+      instance,
+      timestamp,
+    },
+    extensions,
+  );
 }
 
 type StatusRegistration = readonly [status: number, title: string];

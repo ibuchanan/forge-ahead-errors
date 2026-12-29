@@ -369,14 +369,13 @@ export function validateHttpResponse<T extends HttpLikeResponse>(
       resolveStandardTitle(response.status);
     const outcome = `Failed to ${context}: ${response.status} ${title}`;
     const detail = sanitiseText(errorText);
-    const problem: HttpProblemDetails = {
-      ...buildStandardProblem(
-        response.status,
-        title,
-        detail ? `${outcome} - ${detail}` : outcome,
-      ),
-      ...extractRateLimitExtensions(response),
-    };
+    const problem: HttpProblemDetails = buildStandardProblem(
+      response.status,
+      title,
+      detail ? `${outcome} - ${detail}` : outcome,
+      {},
+      extractRateLimitExtensions(response),
+    );
     return errAsync(problem);
   });
 }

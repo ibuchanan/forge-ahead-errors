@@ -1,5 +1,5 @@
 import type { ProblemDetails } from "./problem-details";
-import { sanitiseText } from "./sanitise";
+import { constructProblem } from "./internal/problem-construction";
 
 /** A generated domain problem; unlike StandardProblemDetails, status is optional. */
 export interface DomainProblemDetails extends ProblemDetails {
@@ -89,15 +89,15 @@ export function defineProblem(definition: {
       detail: string,
       options?: { instance?: string; timestamp?: string },
     ): DomainProblemDetails {
-      return {
+      return constructProblem({
         type,
-        title: sanitiseText(title),
-        detail: sanitiseText(detail),
-        timestamp: options?.timestamp ?? new Date().toISOString(),
-        ...(status !== undefined && { status }),
-        ...(code !== undefined && { code }),
-        ...(options?.instance !== undefined && { instance: options.instance }),
-      };
+        title,
+        detail,
+        status,
+        code,
+        instance: options?.instance,
+        timestamp: options?.timestamp,
+      });
     },
   });
 }
