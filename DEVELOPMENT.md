@@ -32,6 +32,7 @@ Installation does not build `dist/`. Run `npm run build` if you need the built l
 | `npm test`              | Run the Vitest suite once.                         |
 | `npm run test:watch`    | Run Vitest in watch mode.                          |
 | `npm run test:coverage` | Run tests with V8 coverage in `coverage/`.         |
+| `npm run test:packed`   | Build, then load the packed tarball as a consumer. |
 | `npm run typecheck`     | Typecheck without emitting files.                  |
 | `npm run format`        | Format supported files with Biome.                 |
 | `npm run format:check`  | Check formatting without modifying files.          |
@@ -52,28 +53,28 @@ dagger check      # run them all in parallel
 dagger check Ci.test
 ```
 
-The workspace is `dagger.toml`; the TypeScript module is `.dagger/modules/ci`. The `lint`, `format`, `typecheck`, and `test` checks run the matching `package.json` script in Node.js 22 after `npm ci`, so change their behavior in the scripts, not the module. The `pack` check exists only in Dagger; see [Build and inspect the package](#build-and-inspect-the-package). After editing `.dagger/modules/ci/src/index.ts`, run `dagger generate -y` and commit the regenerated `entrypoint/` and `clients/` files; the `WorkspaceSDK.generate.stale` check fails until you do.
+The workspace is `dagger.toml`; the TypeScript module is `.dagger/modules/ci`. Every check runs a `package.json` script in Node.js 22 after `npm ci`: `lint` runs `lint:check`, `pack` runs `test:packed`, and the others run the script of the same name. Change their behavior in the scripts, not the module. After editing `.dagger/modules/ci/src/index.ts`, run `dagger generate -y` and commit the regenerated `entrypoint/` and `clients/` files; the `WorkspaceSDK.generate.stale` check fails until you do.
 
 Biome also formats Markdown in this repository. Keep documentation changes in the appropriate [tutorial](docs/tutorial/tutorial-validate-upstream-responses.md), [how-to](docs/how-to/how-to-define-domain-problems.md), [reference](docs/reference/reference.md), or [explanation](docs/explanation/explanation-typed-errors-at-forge-boundaries.md); keep the README a short entry point.
 
 ## Find the relevant code
 
-| Path                                              | Responsibility                                                             |
-| ------------------------------------------------- | -------------------------------------------------------------------------- |
-| `src/errors.ts`                                   | Root public facade and `neverthrow` re-exports.                            |
-| `src/problem-details.ts`                          | Problem Details shapes, `StandardError` HTTP registry, and normalization.  |
-| `src/domain-problem.ts`                           | Independent application-owned problem definitions and catalogs.            |
-| `src/http-response.ts`                            | Bounded upstream HTTP error handling via `validateHttpResponse`.           |
-| `src/testing.ts`, `src/testing/internal.ts`       | Vitest-oriented `expectOk`/`expectErr` helpers and internals.              |
-| `test/*.test.ts`                                  | Vitest tests organized by feature.                                         |
-| `docs/`                                           | Consumer-facing Diátaxis documentation.                                    |
-| `tsdown.config.json`, `types/vitest.d.ts`         | Build entrypoints and the declaration-build Vitest fallback.               |
-| `package.json`, `tsconfig.declarations.json`      | Conditional exports, scripts, and declaration generation.                  |
-| `lefthook.yml`, `biome.jsonc`, `vitest.config.ts` | Hooks, formatting/lint, and test configuration.                            |
-| `cliff.toml`                                      | Version bump and changelog rules.                                          |
-| `dagger.toml`, `.dagger/modules/ci/src/index.ts`  | Dagger workspace: checks, packaging, and releases.                         |
-| `.github/workflows/delivery.yml`                  | Checks every push and pull request; releases every passing push to `main`. |
-| `test/types/`, `test/packed/`                     | Consumer fixtures for the Dagger `pack` check.                             |
+| Path                                                   | Responsibility                                                             |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `src/errors.ts`                                        | Root public facade and `neverthrow` re-exports.                            |
+| `src/problem-details.ts`                               | Problem Details shapes, `StandardError` HTTP registry, and normalization.  |
+| `src/domain-problem.ts`                                | Independent application-owned problem definitions and catalogs.            |
+| `src/http-response.ts`                                 | Bounded upstream HTTP error handling via `validateHttpResponse`.           |
+| `src/testing.ts`, `src/testing/internal.ts`            | Vitest-oriented `expectOk`/`expectErr` helpers and internals.              |
+| `test/*.test.ts`                                       | Vitest tests organized by feature.                                         |
+| `docs/`                                                | Consumer-facing Diátaxis documentation.                                    |
+| `tsdown.config.json`, `types/vitest.d.ts`              | Build entrypoints and the declaration-build Vitest fallback.               |
+| `package.json`, `tsconfig.declarations.json`           | Conditional exports, scripts, and declaration generation.                  |
+| `lefthook.yml`, `biome.jsonc`, `vitest.config.ts`      | Hooks, formatting/lint, and test configuration.                            |
+| `cliff.toml`                                           | Version bump and changelog rules.                                          |
+| `dagger.toml`, `.dagger/modules/ci/src/index.ts`       | Dagger workspace: checks, packaging, and releases.                         |
+| `.github/workflows/delivery.yml`                       | Checks every push and pull request; releases every passing push to `main`. |
+| `test/types/`, `test/packed/`, `test/check-packed.mjs` | Consumer fixtures and runner for `npm run test:packed`.                    |
 
 Changes to the public API should be exported from `src/errors.ts`, covered by tests, and reflected in the [API reference](docs/reference/reference.md) and relevant how-to guides. Keep app-specific codes in a [downstream catalog](docs/how-to/how-to-create-a-downstream-error-registry.md), not in the shared HTTP registry.
 
@@ -82,11 +83,11 @@ Changes to the public API should be exported from `src/errors.ts`, covered by te
 `npm run build` uses tsdown to bundle the root and `./testing` entrypoints as ESM and CommonJS with source maps. It also bundles declarations using `tsconfig.declarations.json`, emitting `.d.mts` for ESM and `.d.cts` for CommonJS with format-specific relative imports. The declaration config falls back to a minimal build-only Vitest stub when the optional peer is absent; consumers using `./testing` still need real Vitest. The corresponding exports in `package.json` point to files in `dist/`; only `dist/` is included in the npm package contents.
 
 ```sh
-dagger check Ci.pack
+npm run test:packed
 dagger api call ci tarball export --path .
 ```
 
-The `pack` check builds the package, runs `test:types` against its public exports with strict NodeNext ESM and CommonJS consumer fixtures in `test/types/`, packs a tarball, installs it into a clean consumer, and runs the fixtures in `test/packed/`: the root entry loads through ESM and CommonJS, the testing subpath loads through ESM, and CommonJS `require` of the testing subpath is rejected. `tarball` returns the packed `.tgz`; inspect its contents if you change exports or build configuration. The `./testing` subpath uses Vitest and declares it as an optional peer dependency; consumers using these helpers need Vitest. Do not edit generated `dist/` files directly.
+`test:packed` (the Dagger `pack` check) builds the package, runs `test:types` against its public exports with strict NodeNext ESM and CommonJS consumer fixtures in `test/types/`, then `test/check-packed.mjs` packs a tarball, installs it into a clean consumer in a temporary directory, and runs the fixtures in `test/packed/`: the root entry loads through ESM and CommonJS, the testing subpath loads through ESM, and CommonJS `require` of the testing subpath is rejected. `tarball` returns the packed `.tgz`; inspect its contents if you change exports or build configuration. The `./testing` subpath uses Vitest and declares it as an optional peer dependency; consumers using these helpers need Vitest. Do not edit generated `dist/` files directly.
 
 ## Releases
 
@@ -114,6 +115,6 @@ If a release pushed its tag but failed to create the GitHub Release, recreate it
 ## Troubleshoot a local checkout
 
 - **Node version mismatch:** switch to Node.js 22 and reinstall with `npm ci`.
-- **Stale declarations or exports:** run `npm run build`, then inspect `dist/` and `package.json` exports; use `dagger check Ci.pack` to confirm package contents.
+- **Stale declarations or exports:** run `npm run build`, then inspect `dist/` and `package.json` exports; use `npm run test:packed` to confirm package contents.
 - **Formatting or lint failure:** run `npm run format` or `npm run lint:fix` as appropriate, review edits, then rerun `npm run check`.
 - **Unexpected build or coverage artifacts:** run `npm run clean`, then `npm ci` and `npm run check`.

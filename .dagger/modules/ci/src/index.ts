@@ -41,16 +41,8 @@ curl --fail-with-body -sS -X POST -H "$auth" \\
 node -p 'require("/release/response.json").html_url'
 `;
 
-/** The fixtures in test/packed, each run by node from the packed consumer. */
-const PACKED_FIXTURES = [
-  "root.mjs",
-  "root.cjs",
-  "testing.mjs",
-  "testing-require.cjs",
-];
-
 /**
- * CI and continuous delivery for @forge-ahead/errors. Checks run the
+ * CI and continuous delivery for the errors package. Checks run the
  * package.json scripts, so the scripts stay the single definition of how the
  * library is verified; packaging and releasing exist only here.
  */
@@ -132,15 +124,11 @@ export class Ci {
     await this.npmRun(this.container(), "test");
   }
 
-  /**
-   * Build, type-test the public exports, and load the packed tarball from a
-   * clean consumer: the root entry through ESM and CommonJS, the testing
-   * subpath through ESM, and a rejected CommonJS require of the testing subpath.
-   */
+  /** Build, type-test the public exports, and load the packed tarball from a clean consumer. */
   @func()
   @check()
   async pack(): Promise<void> {
-    await this.verifyPackage(this.container());
+    await this.npmRun(this.container(), "test:packed");
   }
 
   /**
@@ -247,9 +235,10 @@ export class Ci {
     try {
       const url = await this.publishRelease(committed, githubToken, tag);
       return `Released ${tag}: ${url}\n\n${summary}`;
-    } catch (error) {
+    } catch (cause) {
       throw new Error(
-        `${tag} was pushed, but creating its GitHub Release failed. Retry with \`dagger api call ci publish --tag=${tag}\`. Cause: ${error}`,
+        `${tag} was pushed, but creating its GitHub Release failed. Retry with \`dagger api call ci publish --tag=${tag}\`.`,
+        { cause },
       );
     }
   }
@@ -374,43 +363,8 @@ export class Ci {
       this.npmRun(installed, "format:check"),
       this.npmRun(installed, "typecheck"),
       this.npmRun(installed, "test"),
-      this.verifyPackage(installed),
+      this.npmRun(installed, "test:packed"),
     ]);
-  }
-
-  private async verifyPackage(installed: Container): Promise<void> {
-    const built = installed.withExec(["npm", "run", "build"]);
-    const tarball = await this.packTarball(built);
-    let consumer = built
-      .withDirectory("/consumer", built.directory(`${SRC}/test/packed`))
-      .withNewFile(
-        "/consumer/package.json",
-        '{"name":"packed-export-consumer","private":true,"type":"module"}\n',
-      )
-      .withFile("/consumer/package.tgz", tarball)
-      .withWorkdir("/consumer")
-      .withExec([
-        "npm",
-        "install",
-        "--ignore-scripts",
-        "--no-save",
-        "--no-package-lock",
-        "--no-audit",
-        "--no-fund",
-        "--prefer-offline",
-        "./package.tgz",
-      ])
-      // The testing helpers need Vitest, an optional peer; reuse the install.
-      .withExec([
-        "ln",
-        "-s",
-        `${SRC}/node_modules/vitest`,
-        "node_modules/vitest",
-      ]);
-    for (const fixture of PACKED_FIXTURES) {
-      consumer = consumer.withExec(["node", fixture]);
-    }
-    await Promise.all([this.npmRun(built, "test:types"), consumer.sync()]);
   }
 
   /** Pack a container whose dist/ is already built. */

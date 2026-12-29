@@ -1,5 +1,5 @@
-// Run from a consumer that installed the packed tarball (see the Dagger `pack`
-// check): the root entry must load through CommonJS.
+// Run from a consumer that installed the packed tarball (see
+// test/check-packed.mjs): the root entry must load through CommonJS.
 const { err, ok, problemDetails } = require("@forge-ahead/errors");
 
 if (ok("value").unwrapOr("fallback") !== "value") {

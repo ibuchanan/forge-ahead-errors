@@ -1,5 +1,5 @@
-// Run from a consumer that installed the packed tarball (see the Dagger `pack`
-// check): the root entry must load through ESM.
+// Run from a consumer that installed the packed tarball (see
+// test/check-packed.mjs): the root entry must load through ESM.
 import { err, ok, problemDetails } from "@forge-ahead/errors";
 
 if (ok("value").unwrapOr("fallback") !== "value") {

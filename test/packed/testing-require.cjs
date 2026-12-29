@@ -1,5 +1,6 @@
-// Run from a consumer that installed the packed tarball (see the Dagger `pack`
-// check): the testing subpath is ESM-only, so CommonJS require must be rejected.
+// Run from a consumer that installed the packed tarball (see
+// test/check-packed.mjs): the testing subpath is ESM-only, so CommonJS require
+// must be rejected.
 let rejection;
 try {
   require("@forge-ahead/errors/testing");

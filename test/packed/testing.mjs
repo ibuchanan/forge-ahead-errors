@@ -1,5 +1,5 @@
-// Run from a consumer that installed the packed tarball and Vitest (see the
-// Dagger `pack` check): the testing subpath must load through ESM.
+// Run from a consumer that installed the packed tarball and Vitest (see
+// test/check-packed.mjs): the testing subpath must load through ESM.
 import { err, ok } from "@forge-ahead/errors";
 import { expectErr, expectOk } from "@forge-ahead/errors/testing";
 
