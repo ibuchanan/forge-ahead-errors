@@ -80,7 +80,8 @@ async function invoke(
         case "": {
           const __arg_ws = args["ws"] === undefined || args["ws"] === null ? args["ws"] : __loadCoreObject(args["ws"], "Workspace")
           const __arg_baseImageAddress = args["baseImageAddress"]
-          const __result = await new __module0.Ci(__arg_ws, __arg_baseImageAddress) as unknown as Ci
+          const __arg_repository = args["repository"]
+          const __result = await new __module0.Ci(__arg_ws, __arg_baseImageAddress, __arg_repository) as unknown as Ci
           return await serializeCi(__result)
         }
 
@@ -106,6 +107,30 @@ async function invoke(
           const __parent = rebuildCi(parentJson)
           const __result = await __parent.pack()
           return __result
+        }
+
+        case "publish": {
+          const __parent = rebuildCi(parentJson)
+          const __arg_githubToken = args["githubToken"] === undefined || args["githubToken"] === null ? args["githubToken"] : __loadCoreObject(args["githubToken"], "Secret")
+          const __arg_tag = args["tag"] === undefined || args["tag"] === null ? args["tag"] : args["tag"]
+          const __result = await __parent.publish(__arg_githubToken, __arg_tag)
+          return __result
+        }
+
+        case "release": {
+          const __parent = rebuildCi(parentJson)
+          const __arg_githubToken = args["githubToken"] === undefined || args["githubToken"] === null ? args["githubToken"] : __loadCoreObject(args["githubToken"], "Secret")
+          const __arg_authorName = args["authorName"] === undefined || args["authorName"] === null ? args["authorName"] : args["authorName"]
+          const __arg_authorEmail = args["authorEmail"] === undefined || args["authorEmail"] === null ? args["authorEmail"] : args["authorEmail"]
+          const __arg_dryRun = args["dryRun"]
+          const __result = await __parent.release(__arg_githubToken, __arg_authorName, __arg_authorEmail, __arg_dryRun)
+          return __result
+        }
+
+        case "tarball": {
+          const __parent = rebuildCi(parentJson)
+          const __result = await __parent.tarball()
+          return await (__result).id()
         }
 
         case "test": {

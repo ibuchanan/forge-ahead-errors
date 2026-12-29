@@ -3,7 +3,7 @@
   "include": ["src"],
   "compilerOptions": {
     "paths": {
-      "vitest": ["./node_modules/vitest", "./scripts/types/vitest.d.ts"]
+      "vitest": ["./node_modules/vitest", "./types/vitest.d.ts"]
     },
     "declaration": true,
     "emitDeclarationOnly": true,

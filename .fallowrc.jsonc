@@ -10,7 +10,7 @@
   // Hand-written declaration shim referenced only by tsconfig.declarations.json
   // `paths` (the declaration-build fallback for `vitest`). It is a tooling
   // input, not importable source, so seed it as a support entry.
-  "supportEntry": ["scripts/types/**/*.d.ts"],
+  "supportEntry": ["types/**/*.d.ts"],
 
   "duplicates": {
     // Report every duplicate pair. Vitest test files stay excluded because
