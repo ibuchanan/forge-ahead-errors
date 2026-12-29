@@ -29,8 +29,7 @@ import {
 } from "@forge-ahead/errors";
 
 type ReadIssueResult =
-  | { ok: true; issue: unknown }
-  | { ok: false; problem: HttpProblemDetails };
+  { ok: true; issue: unknown } | { ok: false; problem: HttpProblemDetails };
 
 export async function readIssue(issueKey: string): Promise<ReadIssueResult> {
   const result = await validateHttpResponse(
