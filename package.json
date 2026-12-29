@@ -53,6 +53,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18",
+    "@ast-grep/cli": "^0.51.4",
     "@biomejs/biome": "2.6.12",
     "@forge-ahead/prelint": "github:ibuchanan/tool-forge-prelint-ast-grep",
     "@types/node": "22",

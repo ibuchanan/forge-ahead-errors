@@ -41,6 +41,18 @@ Installation does not build `dist/`. Run `npm run build` if you need the built l
 | `npm run pack:check`    | Build, inspect, and load the package as a consumer. |
 | `npm run clean`         | Remove `dist/` and `coverage/`.                     |
 
+### Run the checks in Dagger
+
+[Dagger](https://dagger.io) runs the same checks in containers, so a run on your machine matches CI. With the `dagger` CLI and a container engine running:
+
+```sh
+dagger check -l   # list checks
+dagger check      # run them all in parallel
+dagger check Ci.test
+```
+
+The workspace is `dagger.toml`; the TypeScript module is `.dagger/modules/ci`. Each check (`lint`, `format`, `typecheck`, `test`, `pack`) runs the matching `package.json` script in Node.js 22 after `npm ci`, so change behavior in the scripts, not the module. After editing `.dagger/modules/ci/src/index.ts`, run `dagger generate -y` and commit the regenerated `entrypoint/` and `clients/` files; the `WorkspaceSDK.generate.stale` check fails until you do.
+
 Biome also formats Markdown in this repository. Keep documentation changes in the appropriate [tutorial](docs/tutorial/tutorial-validate-upstream-responses.md), [how-to](docs/how-to/how-to-define-domain-problems.md), [reference](docs/reference/reference.md), or [explanation](docs/explanation/explanation-typed-errors-at-forge-boundaries.md); keep the README a short entry point.
 
 ## Find the relevant code
@@ -58,6 +70,7 @@ Biome also formats Markdown in this repository. Keep documentation changes in th
 | `package.json`, `tsconfig.declarations.json`      | Conditional exports, scripts, and declaration generation.                 |
 | `lefthook.yml`, `biome.jsonc`, `vitest.config.ts` | Hooks, formatting/lint, and test configuration.                           |
 | `scripts/release-prepare.sh`, `cliff.toml`        | Release preparation and changelog rules.                                  |
+| `dagger.toml`, `.dagger/modules/ci/src/index.ts`  | Dagger workspace and the containerized checks.                            |
 
 Changes to the public API should be exported from `src/errors.ts`, covered by tests, and reflected in the [API reference](docs/reference/reference.md) and relevant how-to guides. Keep app-specific codes in a [downstream catalog](docs/how-to/how-to-create-a-downstream-error-registry.md), not in the shared HTTP registry.
 
