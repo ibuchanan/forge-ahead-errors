@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.0] - 2026-12-29
+
+### 🐛 Bug Fixes
+
+- _(errors)_ Sanitise domain problems and omit absent members
+- _(errors)_ [**breaking**] Remove shared status registration: Replace StandardError.add() with add() on an isolated registry created by createStandardErrorRegistry().
+
+### 🚜 Refactor
+
+- _(errors)_ Route problem construction through one module
+
+### 📚 Documentation
+
+- Add domain glossary
+- Format the rate-limit and GraphQL example
+
+### ⚙️ Miscellaneous Tasks
+
+- _(tooling)_ Enable prelint for library checks
+- _(setup)_ Remove the npm prepare script
+- _(dagger)_ Run the existing checks in a Dagger TypeScript module
+- _(dagger)_ [**breaking**] Deliver every passing push to main
+- _(dagger)_ Declare the release token with SecretSpec
+- _(dagger)_ Use v1 secret addresses for the release token
+
 ## [0.5.0] - 2026-12-15
 
 ### 🚀 Features
