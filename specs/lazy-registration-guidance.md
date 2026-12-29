@@ -15,9 +15,8 @@ repository without carrying any project context.
 2. **Initialise the runtime registry lazily, or accept an injected registry.** The
    goal is that importing the package performs no observable work: no collection
    population, no clock reads, no global mutation.
-3. **Retain `add()` only as an explicit, documented opt-in.** It must replace the
-   registry for a scope rather than mutate shared defaults. This removes the
-   warm-invocation contamination hazard at the same time as the eager work.
+3. **Allow `add()` only on isolated registries.** Callers can customize an
+   instance for a particular scope without mutating shared defaults.
 4. **Do not set `sideEffects: false` yet.** Set it only after the generated modules
    are verified free of top-level work; otherwise list only the genuinely impure
    module. Over-optimistic configuration is a documented way to delete setup code
@@ -82,7 +81,7 @@ startup [S11][S12].
 - [ ] First registry lookup still returns the same built-in titles and statuses, including the unregistered-status fallback.
 - [ ] Built-in registrations cannot be replaced through the exported snapshot or by accidental use.
 - [ ] Consumers can obtain or inject an isolated registry for app-specific statuses.
-- [ ] `add()` is documented as an explicit opt-in with process-wide, warm-invocation-scoped effects.
+- [ ] `add()` is available only on isolated registries and cannot change shared defaults.
 - [ ] Tests snapshot/restore or inject registries and leave no custom statuses behind.
 
 ## Sources

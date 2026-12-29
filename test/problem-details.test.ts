@@ -10,7 +10,7 @@
 
 import * as fc from "fast-check";
 import { Err } from "neverthrow";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   createStandardErrorRegistry,
   isProblemDetails,
@@ -150,34 +150,9 @@ describe("StandardError", () => {
     });
   });
 
-  describe("static add() method", () => {
-    it.each([404, 500])(
-      "rejects replacing the built-in status %i",
-      (status) => {
-        const original = StandardError.getOrDefault(status);
-
-        expect(() => StandardError.add(status, "Poisoned")).toThrow(
-          /built-in/i,
-        );
-        expect(StandardError.getOrDefault(status)).toBe(original);
-        expect(StandardError.getOrDefault(status).title).toBe(original.title);
-      },
-    );
-
-    it("registers an app-specific status for the process when called explicitly", async () => {
-      // A fresh module graph keeps the explicit opt-in from leaking into the
-      // shared registry used by the rest of this suite.
-      vi.resetModules();
-      const { StandardError: FreshStandardError } = await import(
-        "../src/problem-details"
-      );
-
-      FreshStandardError.add(599, "Upstream Failure");
-
-      expect(FreshStandardError.getOrDefault(599).status).toBe(599);
-      expect(FreshStandardError.getOrDefault(599).title).toBe(
-        "Upstream Failure",
-      );
+  describe("built-in status registry", () => {
+    it("does not expose a shared registration method", () => {
+      expect(StandardError).not.toHaveProperty("add");
     });
 
     it("should isolate the registry from mutations to a types snapshot", () => {

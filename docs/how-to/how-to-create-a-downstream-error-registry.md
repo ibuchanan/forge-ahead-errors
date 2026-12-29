@@ -16,7 +16,7 @@ export const problems = createProblemCatalog("https://example.com/problems", {
 });
 ```
 
-Keep these definitions separate from `StandardError.add()`, which changes the package's shared HTTP status registry. If you need an HTTP status title that is local to an operation, use `createStandardErrorRegistry()` instead. The catalog rejects duplicate codes and resolved type URIs when it is created.
+This catalog defines downstream problems, not HTTP status titles. If you need an HTTP status title that is local to an operation, use `createStandardErrorRegistry()`. The catalog rejects duplicate codes and resolved type URIs when it is created.
 
 ## Produce a problem from a registered definition
 

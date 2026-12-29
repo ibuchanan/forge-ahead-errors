@@ -143,10 +143,9 @@ how unrelated calls construct errors.
 A process-global registry is a poor home for application-specific statuses.
 Forge runs on a managed Node.js runtime that reuses the module cache across warm
 invocations, and separate tenants can be served by the same warm process.
-A registration made while handling one request therefore outlives that request
-and can change how an unrelated tenant's errors are titled.
-Calling `StandardError.add()` is an explicit opt-in with those process-wide
-effects, and it refuses to replace a built-in status.
+A shared registration made while handling one request could outlive that
+request and change how an unrelated tenant's errors are titled. The default
+registry therefore contains only built-in statuses and cannot be extended.
 
 The recommended pattern is to keep app-specific statuses in an isolated
 registry and scope it to the code that needs it:

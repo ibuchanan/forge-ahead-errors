@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- _(errors)_ [**breaking**] Remove `StandardError.add()`. For custom HTTP statuses, call `add()` on an isolated registry from `createStandardErrorRegistry()` and use that instance for lookups.
+
 ## [0.5.0] - 2026-12-15
 
 ### 🚀 Features

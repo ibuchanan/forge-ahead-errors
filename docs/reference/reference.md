@@ -157,7 +157,6 @@ A `ProblemDetails` value with a required `errors: ValidationError[]` member.
 | `title`        | `string`                                                       | Human-readable title associated with the instance.                                                                                                                                                                  |
 | `type`         | `string` getter                                                | `https://httpstatuses.io/{status}`.                                                                                                                                                                                 |
 | `error`        | `(message, options?) => Result<never, StandardProblemDetails>` | Produces an error result. `options` accepts an optional `timestamp` and `instance`. When `timestamp` is omitted, it generates a canonical UTC ISO-8601 timestamp; a supplied timestamp is passed through unchanged. |
-| `add`          | `(status, title) => void`                                      | Registers an app-specific status on the shared registry. Process-wide and persistent across warm invocations. Throws for a built-in status.                                                                         |
 | `getOrDefault` | `(statusCode, registry?) => StandardError`                     | Registry lookup: returns a registered entry or the 500 entry. Pass an isolated registry to keep app-specific statuses out of the shared defaults.                                                                   |
 | `types`        | `ReadonlyMap<number, StandardError>` getter                    | Returns an isolated snapshot of the registry. The built-in registry is initialised on first access.                                                                                                                 |
 | `toExitCode`   | `(statusCode) => number`                                       | Maps 2xx to `0` and 4xx/5xx to `1`. Throws `RangeError` for 1xx, 3xx, and invalid statuses.                                                                                                                         |
@@ -183,7 +182,7 @@ An isolated HTTP status registry returned by `createStandardErrorRegistry()`.
 function createStandardErrorRegistry(): StandardErrorRegistry;
 ```
 
-Creates a new registry containing the package's built-in statuses. Use it for app-specific statuses instead of mutating the shared registry:
+Creates a new registry containing the package's built-in statuses. Use it to add or override app-specific status titles without changing the defaults:
 
 ```ts
 import {
@@ -203,7 +202,7 @@ const sameUpstream = StandardError.getOrDefault(599, registry).error(
 );
 ```
 
-`StandardError.add()` is still available as an explicit process-wide opt-in. On Forge, Node.js module state survives warm invocations, so a status registered that way can outlive the request that added it and affect later tenants. Prefer an isolated registry. Built-in statuses cannot be replaced through the shared `add()` or through a mutated `types` snapshot.
+Custom registrations affect only the registry instance that receives them. A mutated `StandardError.types` snapshot cannot change the built-in defaults.
 
 One status policy applies to every constructor and converter: an explicitly supplied status is preserved in the emitted problem, even when the package does not register it. Only `getOrDefault` substitutes 500, and it is documented as a lookup rather than a constructor. Registered statuses use their canonical title; unregistered statuses use the generic title `Unknown Error`.
 
