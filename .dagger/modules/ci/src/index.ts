@@ -159,9 +159,9 @@ export class Ci {
     /** Token that can read the repository, push to main and tags, and create releases. */
     githubToken: Secret,
     /** Name recorded as the release commit's author and committer. */
-    authorName: string,
+    authorName = "github-actions[bot]",
     /** Email recorded as the release commit's author and committer. */
-    authorEmail: string,
+    authorEmail = "41898282+github-actions[bot]@users.noreply.github.com",
     /** Prepare and verify the release, then show it instead of pushing. */
     dryRun = false,
   ): Promise<string> {

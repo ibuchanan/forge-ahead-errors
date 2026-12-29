@@ -104,11 +104,12 @@ Write release notes in commit messages, not in `CHANGELOG.md`: the subject becom
 To rehearse a release from your machine, prepare and verify it without pushing:
 
 ```sh
-dagger api call ci release --github-token=cmd:"gh auth token" \
-  --author-name="Your Name" --author-email=you@example.com --dry-run
+secretspec run -- dagger api call ci release --github-token=env:GITHUB_TOKEN --dry-run
 ```
 
-If a release pushed its tag but failed to create the GitHub Release, recreate it with `dagger api call ci publish --github-token=cmd:"gh auth token" --tag=vX.Y.Z`.
+[`secretspec.toml`](secretspec.toml) declares the one secret releasing needs, `GITHUB_TOKEN`, and `secretspec run` injects it into the `dagger` process, which reads it with `env:`. Locally the token resolves through your `shared_secrets` SecretSpec provider alias; `secretspec check` prompts for it if it is missing. In GitHub Actions the workflow supplies `GITHUB_TOKEN` directly. `dagger check` needs no secrets.
+
+If a release pushed its tag but failed to create the GitHub Release, recreate it with `secretspec run -- dagger api call ci publish --github-token=env:GITHUB_TOKEN --tag=vX.Y.Z`.
 
 ## Troubleshoot a local checkout
 

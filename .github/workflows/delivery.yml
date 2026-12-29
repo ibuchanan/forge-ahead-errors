@@ -44,7 +44,5 @@ jobs:
       - run: >-
           dagger api call ci release
           --github-token=env:GITHUB_TOKEN
-          --author-name="github-actions[bot]"
-          --author-email="41898282+github-actions[bot]@users.noreply.github.com"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

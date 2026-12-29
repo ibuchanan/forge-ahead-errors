@@ -120,8 +120,8 @@ async function invoke(
         case "release": {
           const __parent = rebuildCi(parentJson)
           const __arg_githubToken = args["githubToken"] === undefined || args["githubToken"] === null ? args["githubToken"] : __loadCoreObject(args["githubToken"], "Secret")
-          const __arg_authorName = args["authorName"] === undefined || args["authorName"] === null ? args["authorName"] : args["authorName"]
-          const __arg_authorEmail = args["authorEmail"] === undefined || args["authorEmail"] === null ? args["authorEmail"] : args["authorEmail"]
+          const __arg_authorName = args["authorName"]
+          const __arg_authorEmail = args["authorEmail"]
           const __arg_dryRun = args["dryRun"]
           const __result = await __parent.release(__arg_githubToken, __arg_authorName, __arg_authorEmail, __arg_dryRun)
           return __result
