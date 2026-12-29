@@ -37,7 +37,8 @@
     "format": "biome format --write",
     "format:check": "biome format",
     "lint": "lefthook run lint",
-    "lint:check": "biome lint",
+    "lint:check": "biome lint && npm run lint:check:prelint",
+    "lint:check:prelint": "ast-grep scan --globs '!specs/**' --globs '!node_modules/**' --config ./node_modules/@forge-ahead/prelint/sgconfig.library.yml",
     "lint:fix": "biome lint --write",
     "pack:check": "npm run build && npm run test:types && npm pack --dry-run --ignore-scripts && sh scripts/check-packed-exports.sh",
     "prepare": "npm run build && (lefthook install || true)",
@@ -52,11 +53,15 @@
     "neverthrow": "^8.2"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.6",
+    "@arethetypeswrong/cli": "^0.18",
+    "@biomejs/biome": "2.6.12",
+    "@forge-ahead/prelint": "github:ibuchanan/tool-forge-prelint-ast-grep",
     "@types/node": "22",
     "@vitest/coverage-v8": "^5.1",
+    "fallow": "^4.1",
     "fast-check": "^5.0",
     "lefthook": "^2.3",
+    "publint": "^0.3.25",
     "tsdown": "^0.23",
     "typescript": "^5.9",
     "vitest": "^5.1"
