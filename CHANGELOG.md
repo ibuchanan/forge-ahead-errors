@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.1] - 2026-12-29
+
+### ⚙️ Miscellaneous Tasks
+
+- _(dagger)_ Run the packed-consumer check as an npm script
+
 ## [0.6.0] - 2026-12-29
 
 ### 🐛 Bug Fixes
