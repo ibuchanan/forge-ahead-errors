@@ -17,7 +17,7 @@ npm ci
 npm run check
 ```
 
-`npm ci` builds the package through its `prepare` script. `npm run check` runs formatting, lint, typechecking, tests, a build, and a packed-package consumer check. To consume the package from another project, make this checkout available as a local or workspace dependency that resolves `@forge-ahead/errors`; `npm install @forge-ahead/errors` will not fetch it from the public registry.
+`npm ci` installs dependencies; `npm run check` runs formatting, lint, typechecking, tests, a build, and a packed-package consumer check. See the [development guide](DEVELOPMENT.md#set-up-a-checkout) for Git hook setup. To consume this checkout from another project, build it first with `npm run build` or `npm run check`, then use a local or workspace dependency that resolves `@forge-ahead/errors`.
 
 ## Use a typed failure
 

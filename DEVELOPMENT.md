@@ -13,7 +13,11 @@ npm ci
 npm run check
 ```
 
-`npm ci` installs from the lockfile. The `prepare` script builds `dist/` and attempts to install Lefthook hooks; a hook-install failure does not fail installation. The package is marked private, so this checkout cannot be installed by package name from the public npm registry.
+Use `npm ci` for a fresh checkout, CI, or a clean reinstall. It replaces `node_modules` with the versions in `package-lock.json` and fails if the lockfile and `package.json` disagree. Use `npm install` when intentionally changing dependencies (for example, `npm install -D <package>`), and commit the resulting manifest and lockfile changes together.
+
+In a local Git checkout, Lefthook's own install script sets up the Git hooks automatically when dependency scripts are enabled. If hooks are missing (for example, after `npm ci --ignore-scripts`), run `npm exec -- lefthook install` from the repository root. Lefthook skips automatic hook setup in CI by default.
+
+Installation does not build `dist/`. Run `npm run build` if you need the built library locally, or `npm run check` to build and verify it. The package remains private and is not published to the public npm registry.
 
 ## Work on a change
 

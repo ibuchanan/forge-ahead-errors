@@ -41,7 +41,6 @@
     "lint:check:prelint": "ast-grep scan --globs '!specs/**' --globs '!node_modules/**' --config ./node_modules/@forge-ahead/prelint/sgconfig.library.yml",
     "lint:fix": "biome lint --write",
     "pack:check": "npm run build && npm run test:types && npm pack --dry-run --ignore-scripts && sh scripts/check-packed-exports.sh",
-    "prepare": "npm run build && (lefthook install || true)",
     "release:prepare": "scripts/release-prepare.sh",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
