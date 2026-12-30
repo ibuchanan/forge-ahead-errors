@@ -72,8 +72,8 @@ Biome also formats Markdown in this repository. Keep documentation changes in th
 | `package.json`, `tsconfig.declarations.json`           | Conditional exports, scripts, and declaration generation.                  |
 | `lefthook.yml`, `biome.jsonc`, `vitest.config.ts`      | Hooks, formatting/lint, and test configuration.                            |
 | `cliff.toml`                                           | Version bump and changelog rules.                                          |
-| `dagger.toml`, `.dagger/modules/ci/src/index.ts`       | Dagger workspace: checks, packaging, and releases.                         |
-| `.github/workflows/delivery.yml`                       | Checks every push and pull request; releases every passing push to `main`. |
+| `dagger.toml`, `.dagger/modules/ci/src/index.ts`       | Dagger workspace: checks, packaging, and the Cattle Drive release wiring.  |
+| `.github/workflows/delivery.yml`                       | Calls Cattle Drive's reusable workflow: checks pushes and releases `main`. |
 | `test/types/`, `test/packed/`, `test/check-packed.mjs` | Consumer fixtures and runner for `npm run test:packed`.                    |
 
 Changes to the public API should be exported from `src/errors.ts`, covered by tests, and reflected in the [API reference](docs/reference/reference.md) and relevant how-to guides. Keep app-specific codes in a [downstream catalog](docs/how-to/how-to-create-a-downstream-error-registry.md), not in the shared HTTP registry.
@@ -91,11 +91,11 @@ dagger api call ci tarball export --path .
 
 ## Releases
 
-Every push to `main` that passes the checks is released. The [Delivery workflow](.github/workflows/delivery.yml) runs `dagger check`, then the Dagger `release` function, which:
+Every push to `main` that passes the checks is released. The [Delivery workflow](.github/workflows/delivery.yml) calls [Cattle Drive](https://github.com/ibuchanan/ranch-rig-cattle-drive)'s reusable workflow, which runs `dagger check`, then the Dagger `release` function. `release` hands every Git and GitHub step to the Cattle Drive Dagger module and keeps only this repository's toolchain, checks, and tarball. It:
 
 1. Clones `main` from GitHub (never your working tree) and lets `git-cliff` derive the next version from the Conventional Commits since the last tag: breaking changes bump the minor version while on 0.x, features bump minor, and everything else bumps patch.
-2. Updates `package.json`, `package-lock.json`, and `CHANGELOG.md`, then runs every check against the result.
-3. Commits `chore(release): vX.Y.Z` as `github-actions[bot]`, tags it, and pushes `main` and the tag together.
+2. Updates `package.json`, `package-lock.json`, and `CHANGELOG.md`, runs `npm run format`, then runs every check against the result and builds the tarball from it.
+3. Commits `chore(release): vX.Y.Z` as `github-actions[bot]`, creates an annotated tag whose message is the release notes, and pushes `main` and the tag together.
 4. Publishes a GitHub Release with the notes and the npm tarball attached. Consumers install a release from its tarball URL, such as `npm install https://github.com/ibuchanan/forge-ahead-errors/releases/download/v0.6.0/forge-ahead-errors-0.6.0.tgz`.
 
 A push with nothing releasable, such as only `chore(deps)` or release commits, releases nothing. Because the release commits to `main`, pull before you start the next change; `git config pull.rebase true` keeps your history linear.
@@ -110,7 +110,7 @@ secretspec run -- dagger api call ci release --github-token=env://GITHUB_TOKEN -
 
 [`secretspec.toml`](secretspec.toml) declares the one secret releasing needs, `GITHUB_TOKEN`, and `secretspec run` injects it into the `dagger` process, which reads it with `env://`. Locally the token resolves through your `shared_secrets` SecretSpec provider alias; `secretspec check` prompts for it if it is missing. In GitHub Actions the workflow supplies `GITHUB_TOKEN` directly. `dagger check` needs no secrets.
 
-If a release pushed its tag but failed to create the GitHub Release, recreate it with `secretspec run -- dagger api call ci publish --github-token=env://GITHUB_TOKEN --tag=vX.Y.Z`.
+If a release pushed its tag but failed to publish, create or complete the GitHub Release with `secretspec run -- dagger api call ci publish --github-token=env://GITHUB_TOKEN --tag=vX.Y.Z`. It is safe to rerun: it uploads only a missing tarball. Tags up to v0.6.1 are lightweight and carry no notes, so pass `--notes` for those.
 
 ## Troubleshoot a local checkout
 

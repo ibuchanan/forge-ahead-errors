@@ -1,3 +1,4 @@
+import { type CattleDrive, cattleDrive } from "@dagger.io/cattle-drive";
 import {
   type Container,
   dag as core,
@@ -12,39 +13,23 @@ import { check, func, object } from "@dagger.io/module";
 const SRC = "/src";
 
 const NPM_CI = ["npm", "ci", "--no-audit", "--no-fund"];
-
-/**
- * Answers Git's credential requests from $GITHUB_TOKEN, so the token reaches
- * Git through a secret variable and never appears in arguments or config.
- */
-const CREDENTIAL_HELPER =
-  '!f() { test "$1" = get && echo username=x-access-token && echo "password=$GITHUB_TOKEN"; }; f';
-
+const FORMAT = ["npm", "run", "format"];
 const GIT_CLIFF = "node_modules/.bin/git-cliff";
 
-/**
- * Create a GitHub Release from /release/request.json, attach /release/$ASSET,
- * and print the release URL. Runs with $REPO_SLUG, $ASSET and $GITHUB_TOKEN.
- */
-const PUBLISH_RELEASE = `set -eu
-auth="Authorization: Bearer $GITHUB_TOKEN"
-curl --fail-with-body -sS -X POST -H "$auth" \\
-  -H "Accept: application/vnd.github+json" \\
-  --data @/release/request.json -o /release/response.json \\
-  "https://api.github.com/repos/$REPO_SLUG/releases" \\
-  || { cat /release/response.json >&2; exit 1; }
-id=$(node -p 'require("/release/response.json").id')
-curl --fail-with-body -sS -X POST -H "$auth" \\
-  -H "Content-Type: application/gzip" \\
-  --data-binary "@/release/$ASSET" -o /dev/null \\
-  "https://uploads.github.com/repos/$REPO_SLUG/releases/$id/assets?name=$ASSET"
-node -p 'require("/release/response.json").html_url'
-`;
+/** The package.json scripts a release must pass, the same ones `dagger check` runs. */
+const VERIFY = [
+  "lint:check",
+  "format:check",
+  "typecheck",
+  "test",
+  "test:packed",
+];
 
 /**
  * CI and continuous delivery for the errors package. Checks run the
  * package.json scripts, so the scripts stay the single definition of how the
- * library is verified; packaging and releasing exist only here.
+ * library is verified. Cattle Drive does every Git and GitHub step of a
+ * release; this module supplies only the toolchain, the checks and the tarball.
  */
 @object()
 export class Ci {
@@ -93,51 +78,50 @@ export class Ci {
   /** The npm tarball built from the workspace, as `npm publish` would upload it. */
   @func()
   async tarball(): Promise<File> {
-    return this.packTarball(this.container().withExec(["npm", "run", "build"]));
+    return packTarball(this.container());
   }
 
   /** Biome lint and the prelint ast-grep library rules. */
   @func()
   @check()
   async lint(): Promise<void> {
-    await this.npmRun(this.container(), "lint:check");
+    await npmRun(this.container(), "lint:check");
   }
 
   /** Biome formatting, without writing changes. */
   @func()
   @check()
   async format(): Promise<void> {
-    await this.npmRun(this.container(), "format:check");
+    await npmRun(this.container(), "format:check");
   }
 
   /** TypeScript typechecking of src and test. */
   @func()
   @check()
   async typecheck(): Promise<void> {
-    await this.npmRun(this.container(), "typecheck");
+    await npmRun(this.container(), "typecheck");
   }
 
   /** The Vitest suite. */
   @func()
   @check()
   async test(): Promise<void> {
-    await this.npmRun(this.container(), "test");
+    await npmRun(this.container(), "test");
   }
 
   /** Build, type-test the public exports, and load the packed tarball from a clean consumer. */
   @func()
   @check()
   async pack(): Promise<void> {
-    await this.npmRun(this.container(), "test:packed");
+    await npmRun(this.container(), "test:packed");
   }
 
   /**
    * Release everything on the remote main branch that is not released yet.
-   * git-cliff derives the version from the Conventional Commits since the last
-   * tag; package.json and CHANGELOG.md are bumped, every check runs against
-   * the result, and only then is the release committed, tagged, pushed to main
-   * together with the tag, and published as a GitHub Release with the npm
-   * tarball attached. Local, unpushed commits are never released.
+   * Cattle Drive prepares the version and changelog from the remote head;
+   * every check runs on the prepared tree and the npm tarball is built from
+   * it; only then does Cattle Drive commit, tag, push and publish the GitHub
+   * Release with the tarball attached. Local, unpushed commits are never released.
    *
    * Safe to run on every push: when main has nothing releasable, or moves on
    * while a release is being prepared, it changes nothing and says so.
@@ -146,106 +130,23 @@ export class Ci {
   async release(
     /** Token that can read the repository, push to main and tags, and create releases. */
     githubToken: Secret,
-    /** Name recorded as the release commit's author and committer. */
-    authorName = "github-actions[bot]",
-    /** Email recorded as the release commit's author and committer. */
-    authorEmail = "41898282+github-actions[bot]@users.noreply.github.com",
     /** Prepare and verify the release, then show it instead of pushing. */
     dryRun = false,
   ): Promise<string> {
-    const commit = await this.remote(githubToken)
-      // Never pin main in dagger.lock: a release must see the remote as it is.
-      .branch("main", { noLock: true })
-      .commitSha();
-    const installed = this.checkout(githubToken, commit);
-
-    const version = (
-      await installed
-        .withExec([GIT_CLIFF, "--offline", "--bumped-version"])
-        .stdout()
-    )
-      .trim()
-      .replace(/^v/, "");
-    const tag = `v${version}`;
-    const tagged = await installed
-      .withExec(["git", "tag", "--list", tag])
-      .stdout();
-    if (tagged.trim() !== "") {
-      return `Nothing to release: main (${commit.slice(0, 7)}) has no releasable commits since ${tag}.`;
-    }
-
-    const prepared = installed
-      .withExec(["npm", "version", version, "--no-git-tag-version"])
-      .withExec([
-        GIT_CLIFF,
-        "--offline",
-        "--tag",
-        tag,
-        "--unreleased",
-        "--prepend",
-        "CHANGELOG.md",
-      ])
-      // Locally the pre-commit hook formatted the release commit.
-      .withExec(["npm", "run", "format"]);
-
-    await this.verify(prepared);
-
-    const committed = prepared
-      .withEnvVariable("GIT_AUTHOR_NAME", authorName)
-      .withEnvVariable("GIT_AUTHOR_EMAIL", authorEmail)
-      .withEnvVariable("GIT_COMMITTER_NAME", authorName)
-      .withEnvVariable("GIT_COMMITTER_EMAIL", authorEmail)
-      .withExec([
-        "git",
-        "add",
-        "package.json",
-        "package-lock.json",
-        "CHANGELOG.md",
-      ])
-      .withExec(["git", "commit", "-m", `chore(release): ${tag}`])
-      .withExec(["git", "tag", tag]);
-
-    const summary = await committed.withExec(["git", "show", "HEAD"]).stdout();
-    if (dryRun) {
-      return `Dry run: ${tag} was prepared and verified but not pushed.\n\n${summary}`;
-    }
-
-    try {
-      await this.git(committed, githubToken, [
-        "push",
-        "--atomic",
-        "origin",
-        "HEAD:refs/heads/main",
-        `refs/tags/${tag}`,
-      ]).sync();
-    } catch (error) {
-      const head = (
-        await this.git(this.base(), githubToken, [
-          "ls-remote",
-          this.repository,
-          "refs/heads/main",
-        ]).stdout()
-      ).split(/\s/)[0];
-      if (head !== undefined && head !== commit) {
-        return `Not released: main moved to ${head.slice(0, 7)} while ${tag} was prepared from ${commit.slice(0, 7)}. The next release run includes both.`;
-      }
-      throw error;
-    }
-
-    try {
-      const url = await this.publishRelease(committed, githubToken, tag);
-      return `Released ${tag}: ${url}\n\n${summary}`;
-    } catch (cause) {
-      throw new Error(
-        `${tag} was pushed, but creating its GitHub Release failed. Retry with \`dagger api call ci publish --tag=${tag}\`.`,
-        { cause },
-      );
-    }
+    const drive = this.cattleDrive(githubToken).prepare(this.base(), NPM_CI, {
+      format: FORMAT,
+      gitCliff: GIT_CLIFF,
+    });
+    if (!(await drive.releasable())) return drive.reason();
+    const prepared = drive.container();
+    await Promise.all(VERIFY.map((script) => npmRun(prepared, script)));
+    const tarball = await packTarball(prepared);
+    return drive.ship({ assets: [tarball], dryRun });
   }
 
   /**
-   * Create the GitHub Release for a tag that is already pushed: notes from
-   * git-cliff and the npm tarball built from the tagged commit. release() does
+   * Create, or complete, the GitHub Release for a tag that was already
+   * pushed, with the npm tarball built from the tagged commit. release() does
    * this itself; use this only to recover when that step failed.
    */
   @func({ cache: "never" })
@@ -254,84 +155,19 @@ export class Ci {
     githubToken: Secret,
     /** The pushed release tag, such as v1.2.3. */
     tag: string,
+    /** Release notes, only for lightweight tags (v0.6.1 and earlier), which carry no message. */
+    notes = "",
   ): Promise<string> {
-    const commit = await this.remote(githubToken)
-      .tag(tag, { noLock: true })
-      .commitSha();
-    return this.publishRelease(
-      this.checkout(githubToken, commit),
-      githubToken,
-      tag,
+    const cattle = this.cattleDrive(githubToken);
+    const tarball = await packTarball(
+      cattle.checkout(tag, this.base(), NPM_CI),
     );
+    return cattle.publish(tag, { assets: [tarball], notes });
   }
 
-  /** The release repository, read with the token so a private remote works too. */
-  private remote(githubToken: Secret) {
-    return core.git(this.repository, {
-      httpAuthUsername: "x-access-token",
-      httpAuthToken: githubToken,
-    });
-  }
-
-  /** A clone of the repository at commit, with locked dependencies installed. */
-  private checkout(githubToken: Secret, commit: string): Container {
-    const clone = this.git(
-      // Key the clone on the commit, so a moved branch is cloned again.
-      this.base().withEnvVariable("RELEASE_COMMIT", commit),
-      githubToken,
-      ["clone", this.repository, SRC],
-    )
-      .withExec(["git", "checkout", "--detach", commit])
-      .directory(SRC);
-    return this.base().withDirectory(SRC, clone).withExec(NPM_CI);
-  }
-
-  /**
-   * Run a Git command that talks to the remote. The token is exposed only to
-   * this command, and the timestamp keeps a network call from being replayed
-   * from the cache.
-   */
-  private git(ctr: Container, githubToken: Secret, args: string[]): Container {
-    return ctr
-      .withSecretVariable("GITHUB_TOKEN", githubToken)
-      .withEnvVariable("GIT_REMOTE_AT", new Date().toISOString())
-      .withExec([
-        "git",
-        "-c",
-        `credential.helper=${CREDENTIAL_HELPER}`,
-        ...args,
-      ]);
-  }
-
-  /** Create the GitHub Release for the tag at HEAD and return its URL. */
-  private async publishRelease(
-    tagged: Container,
-    githubToken: Secret,
-    tag: string,
-  ): Promise<string> {
-    const tarball = await this.packTarball(
-      tagged.withExec(["npm", "run", "build"]),
-    );
-    const asset = await tarball.name();
-    const notes = await tagged
-      .withExec([GIT_CLIFF, "--offline", "--current", "--strip", "header"])
-      .stdout();
-    const request = JSON.stringify({
-      tag_name: tag,
-      name: tag,
-      body: notes.trim(),
-    });
-    const slug = new URL(this.repository).pathname.replace(/^\/|\.git$/g, "");
-    const url = await tagged
-      .withNewFile("/release/request.json", request)
-      .withFile(`/release/${asset}`, tarball)
-      .withEnvVariable("REPO_SLUG", slug)
-      .withEnvVariable("ASSET", asset)
-      .withEnvVariable("PUBLISHED_AT", new Date().toISOString())
-      .withSecretVariable("GITHUB_TOKEN", githubToken)
-      .withExec(["sh", "-c", PUBLISH_RELEASE])
-      .stdout();
-    return url.trim();
+  /** Cattle Drive's defaults fit: main, npm metadata, github-actions[bot]. */
+  private cattleDrive(githubToken: Secret): CattleDrive {
+    return cattleDrive(this.repository, githubToken);
   }
 
   /** Node.js with Git configured for this repository's dependencies. */
@@ -355,38 +191,28 @@ export class Ci {
         .withWorkdir(SRC)
     );
   }
+}
 
-  /** Every check, against a container that has the repository installed. */
-  private async verify(installed: Container): Promise<void> {
-    await Promise.all([
-      this.npmRun(installed, "lint:check"),
-      this.npmRun(installed, "format:check"),
-      this.npmRun(installed, "typecheck"),
-      this.npmRun(installed, "test"),
-      this.npmRun(installed, "test:packed"),
-    ]);
+/** Build dist/ and pack it, as `npm publish` would. */
+async function packTarball(installed: Container): Promise<File> {
+  const out = installed
+    .withExec(["npm", "run", "build"])
+    .withExec(["mkdir", "-p", "/pack"])
+    .withExec([
+      "npm",
+      "pack",
+      "--ignore-scripts",
+      "--pack-destination",
+      "/pack",
+    ])
+    .directory("/pack");
+  const [name] = await out.glob("*.tgz");
+  if (name === undefined) {
+    throw new Error("npm pack did not produce a tarball");
   }
+  return out.file(name);
+}
 
-  /** Pack a container whose dist/ is already built. */
-  private async packTarball(built: Container): Promise<File> {
-    const out = built
-      .withExec(["mkdir", "-p", "/pack"])
-      .withExec([
-        "npm",
-        "pack",
-        "--ignore-scripts",
-        "--pack-destination",
-        "/pack",
-      ])
-      .directory("/pack");
-    const [name] = await out.glob("*.tgz");
-    if (name === undefined) {
-      throw new Error("npm pack did not produce a tarball");
-    }
-    return out.file(name);
-  }
-
-  private async npmRun(installed: Container, script: string): Promise<void> {
-    await installed.withExec(["npm", "run", script]).sync();
-  }
+async function npmRun(installed: Container, script: string): Promise<void> {
+  await installed.withExec(["npm", "run", script]).sync();
 }

@@ -113,17 +113,16 @@ async function invoke(
           const __parent = rebuildCi(parentJson)
           const __arg_githubToken = args["githubToken"] === undefined || args["githubToken"] === null ? args["githubToken"] : __loadCoreObject(args["githubToken"], "Secret")
           const __arg_tag = args["tag"] === undefined || args["tag"] === null ? args["tag"] : args["tag"]
-          const __result = await __parent.publish(__arg_githubToken, __arg_tag)
+          const __arg_notes = args["notes"]
+          const __result = await __parent.publish(__arg_githubToken, __arg_tag, __arg_notes)
           return __result
         }
 
         case "release": {
           const __parent = rebuildCi(parentJson)
           const __arg_githubToken = args["githubToken"] === undefined || args["githubToken"] === null ? args["githubToken"] : __loadCoreObject(args["githubToken"], "Secret")
-          const __arg_authorName = args["authorName"]
-          const __arg_authorEmail = args["authorEmail"]
           const __arg_dryRun = args["dryRun"]
-          const __result = await __parent.release(__arg_githubToken, __arg_authorName, __arg_authorEmail, __arg_dryRun)
+          const __result = await __parent.release(__arg_githubToken, __arg_dryRun)
           return __result
         }
 

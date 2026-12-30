@@ -1,5 +1,6 @@
-# Continuous delivery: every push to main that passes the checks is released.
-# The pipeline itself lives in the Dagger module at .dagger/modules/ci.
+# Continuous delivery: every push to main that passes `dagger check` is
+# released by `dagger api call ci release`. Cattle Drive's reusable workflow
+# runs both; the pipeline itself lives in the Dagger module at .dagger/modules/ci.
 name: Delivery
 
 on:
@@ -8,41 +9,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Queue runs instead of overlapping them, so releases happen one at a time.
-concurrency:
-  group: delivery-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
-        with:
-          version: v1.0.0
-      - run: dagger check
-
-  release:
-    needs: check
-    # A release commit is the output of this job; never release it again.
-    if: >-
-      github.event_name != 'pull_request'
-      && github.ref == 'refs/heads/main'
-      && !startsWith(github.event.head_commit.message, 'chore(release):')
-    runs-on: ubuntu-latest
+  delivery:
+    uses: ibuchanan/ranch-rig-cattle-drive/.github/workflows/delivery.yml@0d34f3e776328f51418c4111ca1391f9477ba912 # v0.1.0
+    # A called workflow can only narrow these, and it narrows the check job back to read.
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
-        with:
-          version: v1.0.0
-      - run: >-
-          dagger api call ci release
-          --github-token=env://GITHUB_TOKEN
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -4,8 +4,11 @@
  */
 import { Context } from "@dagger.io/session"
 import * as __core from "@dagger.io/core"
+import * as __modCattleDrive from "./cattle-drive/cattle-drive.gen.js"
 
 const __classes: Record<string, any> = {
+  "CattleDrive": __modCattleDrive.CattleDrive,
+  "CattleDriveDrive": __modCattleDrive.CattleDriveDrive,
 }
 
 // Load a core object from its ID via node(id:) and wrap it in the matching
