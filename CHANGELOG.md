@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [0.6.2] - 2026-12-30
+
+### ⚙️ Miscellaneous Tasks
+
+- _(dagger)_ Release through Cattle Drive
+
 ## [0.6.1] - 2026-12-29
 
 ### ⚙️ Miscellaneous Tasks
